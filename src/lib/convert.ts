@@ -165,9 +165,32 @@ async function convertFeatures(params: ConvertParams): Promise<ConvertResult> {
     logger,
   });
 
+  const refusedPaths = new Map<Feature, Set<string>>();
+  const ctx: ConvertContext = { ...params, refusedPaths, commandSkillDirPaths: new Set() };
+
+  const strategies = {
+    rules: buildRulesStrategy(ctx),
+    ignore: buildIgnoreStrategy(ctx),
+    mcp: buildMcpStrategy(ctx),
+    models: buildModelsStrategy(ctx),
+    commands: buildCommandsStrategy(ctx),
+    subagents: buildSubagentsStrategy(ctx),
+    skills: buildSkillsStrategy(ctx),
+    hooks: buildHooksStrategy(ctx),
+    permissions: buildPermissionsStrategy(ctx),
+    checks: buildChecksStrategy(ctx),
+    workflows: buildWorkflowsStrategy(ctx),
+  };
+
+  // A feature that no destination supports is not converted, so nothing of it is left out.
+  const features = config.getFeatures(fromTool);
+  const convertedFeatures = Object.values(strategies)
+    .filter(({ feature }) => features.includes(feature))
+    .filter(({ allTargets }) => toTools.some((tool) => allTargets.includes(tool)))
+    .map(({ feature }): Feature => feature);
   await warnUnreadOpencodeJson({
     tool: fromTool,
-    features: config.getFeatures(fromTool),
+    features: convertedFeatures,
     outputRoot: resolveToolOutputRoot({
       outputRoot: getOutputRoot(config),
       toolTarget: fromTool,
@@ -178,9 +201,6 @@ async function convertFeatures(params: ConvertParams): Promise<ConvertResult> {
     operation: "convert",
     logger,
   });
-
-  const refusedPaths = new Map<Feature, Set<string>>();
-  const ctx: ConvertContext = { ...params, refusedPaths, commandSkillDirPaths: new Set() };
 
   const [
     rulesCount,
@@ -195,17 +215,17 @@ async function convertFeatures(params: ConvertParams): Promise<ConvertResult> {
     checksCount,
     workflowsCount,
   ] = [
-    await runFeatureConvert(ctx, buildRulesStrategy(ctx)),
-    await runFeatureConvert(ctx, buildIgnoreStrategy(ctx)),
-    await runFeatureConvert(ctx, buildMcpStrategy(ctx)),
-    await runFeatureConvert(ctx, buildModelsStrategy(ctx)),
-    await runFeatureConvert(ctx, buildCommandsStrategy(ctx)),
-    await runFeatureConvert(ctx, buildSubagentsStrategy(ctx)),
-    await runFeatureConvert(ctx, buildSkillsStrategy(ctx)),
-    await runFeatureConvert(ctx, buildHooksStrategy(ctx)),
-    await runFeatureConvert(ctx, buildPermissionsStrategy(ctx)),
-    await runFeatureConvert(ctx, buildChecksStrategy(ctx)),
-    await runFeatureConvert(ctx, buildWorkflowsStrategy(ctx)),
+    await runFeatureConvert(ctx, strategies.rules),
+    await runFeatureConvert(ctx, strategies.ignore),
+    await runFeatureConvert(ctx, strategies.mcp),
+    await runFeatureConvert(ctx, strategies.models),
+    await runFeatureConvert(ctx, strategies.commands),
+    await runFeatureConvert(ctx, strategies.subagents),
+    await runFeatureConvert(ctx, strategies.skills),
+    await runFeatureConvert(ctx, strategies.hooks),
+    await runFeatureConvert(ctx, strategies.permissions),
+    await runFeatureConvert(ctx, strategies.checks),
+    await runFeatureConvert(ctx, strategies.workflows),
   ];
 
   return {
@@ -442,7 +462,7 @@ function buildMcpStrategy(ctx: ConvertContext) {
         // values that the destinations accept, such as a number in `env`.
         const json: unknown = file.getJson();
         if (!isRecord(json) || !isRecord(json.mcpServers)) {
-          throw new Error("Expected an object with an object of MCP servers");
+          throw new Error('Expected an object with an "mcpServers" object');
         }
         for (const [serverName, serverConfig] of Object.entries(json.mcpServers)) {
           if (!isRecord(serverConfig)) {

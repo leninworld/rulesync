@@ -1,4 +1,4 @@
-import { rm, symlink } from "node:fs/promises";
+import { link, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -114,6 +114,32 @@ describe("opencode-config", () => {
       expect(await warn({ tool: "kilo" })).toEqual([]);
     });
 
+    it.each([
+      { s: {} },
+      { servers: { s: {} } },
+      { timeout: 5000 },
+      { timeout: { catalog: 5000 } },
+      { servers: {}, timeout: { catalog: 5000 } },
+    ])("does not name an mcp key without a server that could be imported: %j", async (mcp) => {
+      await writeFileContent(join(testDir, "opencode.json"), JSON.stringify({ mcp }));
+      await writeFileContent(join(testDir, "opencode.jsonc"), '{ "model": "a/b" }');
+
+      expect(await warn()).toEqual([]);
+    });
+
+    it.each([
+      { timeout: { type: "remote", url: "https://a.example" } },
+      { s: { command: ["a"] } },
+      { servers: {}, s: { type: "local", command: ["a"] } },
+      { servers: { type: "local", command: ["a"] } },
+      { timeout: { enabled: false } },
+    ])("names an mcp key with the server %j", async (mcp) => {
+      await writeFileContent(join(testDir, "opencode.json"), JSON.stringify({ mcp }));
+      await writeFileContent(join(testDir, "opencode.jsonc"), '{ "model": "a/b" }');
+
+      expect(await warn()).toHaveLength(1);
+    });
+
     it("looks in the global directory and in MiMo Code's own", async () => {
       for (const file of [".config/opencode/opencode", ".mimocode/mimocode"]) {
         await writeFileContent(join(testDir, `${file}.json`), json);
@@ -138,11 +164,19 @@ describe("opencode-config", () => {
       expect(await warn()).toEqual([]);
     });
 
-    it.each(["import", "convert"] as const)(
-      "does not warn when both config names reach the same file on %s",
-      async (operation) => {
+    it.each([
+      { operation: "import", kind: "symbolic" },
+      { operation: "convert", kind: "symbolic" },
+      { operation: "import", kind: "hard" },
+    ] as const)(
+      "does not warn when a $kind link gives one file both config names on $operation",
+      async ({ operation, kind }) => {
         await writeFileContent(join(testDir, "opencode.jsonc"), json);
-        await symlink("opencode.jsonc", join(testDir, "opencode.json"));
+        if (kind === "hard") {
+          await link(join(testDir, "opencode.jsonc"), join(testDir, "opencode.json"));
+        } else {
+          await symlink("opencode.jsonc", join(testDir, "opencode.json"));
+        }
 
         expect(await warn({ operation })).toEqual([]);
       },
@@ -249,7 +283,6 @@ describe("opencode-config", () => {
       await writeFileContent(
         join(testDir, "opencode.json"),
         JSON.stringify({
-          mcp: { s: {} },
           provider: { openrouter: { models: { "z-ai/glm-5": {} } } },
           command: { c: {} },
           agent: { reviewer: {} },
@@ -258,7 +291,7 @@ describe("opencode-config", () => {
       await writeFileContent(join(testDir, "opencode.jsonc"), '{ "model": "a/b" }');
 
       expect(await warn({ features: ["mcp", "models", "commands", "subagents"] })).toEqual([
-        expect.stringContaining('left out: "mcp", "provider", "command", "agent".'),
+        expect.stringContaining('left out: "provider", "command", "agent".'),
       ]);
     });
 

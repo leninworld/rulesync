@@ -111,7 +111,7 @@ export abstract class FeatureProcessor extends RulesyncSourceConsumer {
   abstract loadRulesyncFiles(): Promise<RulesyncFile[]>;
 
   /** Output paths to keep when their sources were left out of generation. */
-  listUnreadableSourceFilePaths(): string[] {
+  listSkippedSourceOutputPaths(): string[] {
     return [];
   }
 

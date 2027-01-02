@@ -21,6 +21,8 @@ export type ToolCheckSettablePaths = {
    * single file.
    */
   relativeFilePath?: string;
+  /** Further single files the tool's checks go to, beside `relativeFilePath`. */
+  additionalFiles?: ReadonlyArray<{ relativeDirPath: string; relativeFilePath: string }>;
 };
 
 export type ToolCheckFromFileParams = AiFileFromFileParams & {

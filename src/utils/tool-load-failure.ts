@@ -207,8 +207,11 @@ export function reportToolLoadError({
   logger: Logger;
   message: string;
   reason: string;
-  /** The file the reason is about, when the loader knows it. */
-  filePath?: string;
+  /**
+   * The file the reason is about, when the loader knows it, or `null` when it is
+   * about none of the files read.
+   */
+  filePath?: string | null;
 }): void {
   const run = collectingRuns.getStore();
   if (!run?.feature) {
@@ -221,13 +224,16 @@ export function reportToolLoadError({
     logger.debug(`${message}: ${reason}`);
     return;
   }
-  const namedReason = withReadFile({
-    reason,
-    reads:
-      filePath === undefined
-        ? reads
-        : new Map([[filePath, reads.get(filePath) ?? { isBlank: false }]]),
-  });
+  const namedReason =
+    filePath === null
+      ? reason
+      : withReadFile({
+          reason,
+          reads:
+            filePath === undefined
+              ? reads
+              : new Map([[filePath, reads.get(filePath) ?? { isBlank: false }]]),
+        });
   const known = run.failures.find((failure) => failure.reason === namedReason);
   if (known) {
     known.features = uniq([...known.features, run.feature]);

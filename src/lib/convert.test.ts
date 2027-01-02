@@ -666,6 +666,35 @@ describe("convertFromTool", () => {
   });
 
   describe("unread opencode.json", () => {
+    it("says nothing about a feature that no destination supports", async () => {
+      const { testDir, cleanup } = await setupTestDirectory();
+      try {
+        await writeFileContent(
+          join(testDir, "opencode.json"),
+          '{ "permission": { "bash": "deny" }, "mcp": { "s": { "type": "local", "command": ["a"] } } }',
+        );
+        await writeFileContent(join(testDir, "opencode.jsonc"), '{ "model": "a/b" }');
+        vi.mocked(McpProcessor.getToolTargets).mockReturnValue(["opencode", "claudecode"]);
+        vi.mocked(PermissionsProcessor.getToolTargets).mockReturnValue(["opencode"]);
+        mockConfig.getFeatures.mockReturnValue(["mcp", "permissions"]);
+        mockConfig.getOutputRoots.mockReturnValue([testDir]);
+
+        await convertFromTool({
+          logger,
+          config: mockConfig as never,
+          fromTool: "opencode",
+          toTools: ["claudecode"],
+        });
+
+        const warnings = vi.mocked(logger.warn).mock.calls.map(([message]) => String(message));
+        expect(warnings.filter((message) => message.includes("left out"))).toEqual([
+          expect.stringContaining('These keys are left out: "mcp".'),
+        ]);
+      } finally {
+        await cleanup();
+      }
+    });
+
     it.each([false, true])("warns once per convert (global: %s)", async (global) => {
       const { testDir, cleanup } = await setupTestDirectory();
       try {

@@ -42,6 +42,7 @@ import {
   relativePathHoldsBackslashName,
   resolvedRelativePath,
   toPosixPath,
+  isSameInode,
 } from "../../utils/file.js";
 import { type Logger, warnOnceWithFallback } from "../../utils/logger.js";
 import { quoteValueForWarning } from "../../utils/quote-value.js";
@@ -84,8 +85,34 @@ const findClineNonRuleSubdir = (segment: string | undefined) =>
   CLINE_NON_RULE_SUBDIRS.find((directory) => directory === segment?.toLowerCase());
 
 /**
+ * Whether `dirPath` is a link to the `workflows/` beside it, whose files the
+ * commands import already reads. A link that cannot be followed is none, and
+ * neither is one to a directory that `workflows` merely links to as well.
+ */
+const isLinkToClineWorkflows = ({
+  dirPath,
+  rulesDirPath,
+}: {
+  dirPath: string;
+  rulesDirPath: string;
+}): boolean => {
+  try {
+    return (
+      lstatSync(dirPath).isSymbolicLink() &&
+      isSameInode(
+        statSync(dirPath, { bigint: true }),
+        lstatSync(join(rulesDirPath, "workflows"), { bigint: true }),
+      )
+    );
+  } catch {
+    return false;
+  }
+};
+
+/**
  * Whether `dirPath` is a directory of `.clinerules/` that Cline leaves out of its
- * rules, also when a case-insensitive file system lists it as `Workflows/`.
+ * rules, also when a case-insensitive file system lists it as `Workflows/`, or
+ * when it is a link to `workflows/`.
  */
 const isClineNonRuleDir = ({
   dirPath,
@@ -96,10 +123,13 @@ const isClineNonRuleDir = ({
 }): boolean => {
   const name = relative(rulesDirPath, dirPath);
   const directory = findClineNonRuleSubdir(name);
+  const options = { bigint: true, throwIfNoEntry: false } as const;
+  if (directory === undefined && dirname(name) === ".") {
+    return isLinkToClineWorkflows({ dirPath, rulesDirPath });
+  }
   if (directory === undefined || directory === name) {
     return directory !== undefined;
   }
-  const options = { bigint: true, throwIfNoEntry: false } as const;
   const listed = lstatSync(dirPath, options);
   const reserved = lstatSync(join(rulesDirPath, directory), options);
   return (
@@ -566,10 +596,10 @@ export class RulesProcessor extends FeatureProcessor {
   private appendedLocalRootBody: string | undefined;
   /** The source path of every loaded rule that was fetched from a source (`.curated/`). */
   private readonly curatedRulePaths = new WeakMap<RulesyncRule, string>();
-  private unreadableSourceFilePaths = new Set<string>();
+  private skippedSourceOutputPaths = new Set<string>();
 
-  override listUnreadableSourceFilePaths(): string[] {
-    return [...this.unreadableSourceFilePaths];
+  override listSkippedSourceOutputPaths(): string[] {
+    return [...this.skippedSourceOutputPaths];
   }
 
   /** The selection names of the fetched rules that would not load (see `loadFetchedSource`). */
@@ -2011,7 +2041,7 @@ below, in addition to the built-in functions.`;
     recordSkippedOutputs,
   }: { recordSkippedOutputs?: boolean } = {}): Promise<RulesyncFile[]> {
     const skippedOutputs = new Set<string>();
-    this.unreadableSourceFilePaths = skippedOutputs;
+    this.skippedSourceOutputPaths = skippedOutputs;
     const factory = this.getFactory(this.toolTarget);
 
     const mergedRules = await this.loadMergedRulesyncRules();

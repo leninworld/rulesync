@@ -68,7 +68,18 @@ type ToolCheckFactory = {
       outputRoot?: string;
       global?: boolean;
     }): Promise<ToolFile[]> | ToolFile[];
-    canDeleteAuxiliaryFiles?(params: { outputRoot: string }): Promise<boolean> | boolean;
+    /** `relativeDirPath` tells the files of a tool with `additionalFiles` apart. */
+    canDeleteAuxiliaryFiles?(params: {
+      outputRoot: string;
+      relativeDirPath: string;
+    }): Promise<boolean> | boolean;
+    /** Convert the imported files together, where several can hold one check. */
+    importToolChecks?(params: {
+      toolChecks: ToolCheck[];
+      /** Whether the result overwrites the sources the files were generated from. */
+      overwritesSources: boolean;
+      logger: Logger;
+    }): RulesyncCheck[];
   };
   meta: {
     /** Whether the tool supports global (user-level) checks */
@@ -200,7 +211,8 @@ export const toolCheckFactories = new Map<ChecksProcessorToolTarget, ToolCheckFa
       // Factory's automated code review has no dedicated instruction file: it
       // reads a skill named `review-guidelines`, so every check targeting
       // Factory Droid collapses into
-      // `.factory/skills/review-guidelines/SKILL.md`.
+      // `.factory/skills/review-guidelines/SKILL.md`. Its security review reads
+      // `security-review-guidelines` the same way.
       // https://docs.factory.com/automations/code-review-ci
       class: FactorydroidCheck,
       // `committedOutput`: Droid reads the skill from the checked-out
@@ -378,6 +390,7 @@ export class ChecksProcessor extends FeatureProcessor {
     return this.global;
   }
   private readonly getFactory: GetFactory;
+  private readonly overwritesSources: boolean;
 
   constructor({
     outputRoot = process.cwd(),
@@ -385,6 +398,7 @@ export class ChecksProcessor extends FeatureProcessor {
     toolTarget,
     global = false,
     getFactory = defaultGetFactory,
+    overwritesSources = false,
     dryRun = false,
     logger,
   }: {
@@ -393,6 +407,8 @@ export class ChecksProcessor extends FeatureProcessor {
     toolTarget: ToolTarget;
     global?: boolean;
     getFactory?: GetFactory;
+    /** Set for an import, whose result overwrites the sources of this project. */
+    overwritesSources?: boolean;
     dryRun?: boolean;
     logger: Logger;
   }) {
@@ -406,6 +422,7 @@ export class ChecksProcessor extends FeatureProcessor {
     this.toolTarget = result.data;
     this.global = global;
     this.getFactory = getFactory;
+    this.overwritesSources = overwritesSources;
   }
 
   async convertRulesyncFilesToToolFiles(rulesyncFiles: RulesyncFile[]): Promise<ToolFile[]> {
@@ -449,7 +466,13 @@ export class ChecksProcessor extends FeatureProcessor {
   async convertToolFilesToRulesyncFiles(toolFiles: ToolFile[]): Promise<RulesyncFile[]> {
     const toolChecks = toolFiles.filter((file): file is ToolCheck => file instanceof ToolCheck);
 
-    return toolChecks.flatMap((toolCheck) => toolCheck.toRulesyncChecks({ logger: this.logger }));
+    return (
+      this.getFactory(this.toolTarget).class.importToolChecks?.({
+        toolChecks,
+        overwritesSources: this.overwritesSources,
+        logger: this.logger,
+      }) ?? toolChecks.flatMap((toolCheck) => toolCheck.toRulesyncChecks({ logger: this.logger }))
+    );
   }
 
   /**
@@ -550,10 +573,27 @@ export class ChecksProcessor extends FeatureProcessor {
   }: {
     forDeletion?: boolean;
   } = {}): Promise<ToolFile[]> {
-    const factory = this.getFactory(this.toolTarget);
-    const paths = factory.class.getSettablePaths({ global: this.global });
+    const { relativeDirPath, additionalFiles = [] } = this.getFactory(
+      this.toolTarget,
+    ).class.getSettablePaths({ global: this.global });
+    const loaded = await Promise.all(
+      [relativeDirPath, ...additionalFiles.map((file) => file.relativeDirPath)].map((dirPath) =>
+        this.loadToolFilesIn({ relativeDirPath: dirPath, forDeletion }),
+      ),
+    );
+    return loaded.flat();
+  }
 
-    const baseDir = join(this.outputRoot, paths.relativeDirPath);
+  private async loadToolFilesIn({
+    relativeDirPath,
+    forDeletion,
+  }: {
+    relativeDirPath: string;
+    forDeletion: boolean;
+  }): Promise<ToolFile[]> {
+    const factory = this.getFactory(this.toolTarget);
+
+    const baseDir = join(this.outputRoot, relativeDirPath);
     const checkFilePaths = await findFilesByGlobs(factory.meta.filePattern, {
       cwd: baseDir,
       followSymbolicLinks: !forDeletion,
@@ -566,7 +606,7 @@ export class ChecksProcessor extends FeatureProcessor {
         .map((path) =>
           factory.class.forDeletion({
             outputRoot: this.outputRoot,
-            relativeDirPath: paths.relativeDirPath,
+            relativeDirPath,
             relativeFilePath: toRelativeFilePath(path),
             global: this.global,
           }),
@@ -575,7 +615,10 @@ export class ChecksProcessor extends FeatureProcessor {
       const hasOwnershipGuard = factory.class.canDeleteAuxiliaryFiles !== undefined;
       const canDelete =
         !hasOwnershipGuard ||
-        (await factory.class.canDeleteAuxiliaryFiles?.({ outputRoot: this.outputRoot })) === true;
+        (await factory.class.canDeleteAuxiliaryFiles?.({
+          outputRoot: this.outputRoot,
+          relativeDirPath,
+        })) === true;
       if (!canDelete) return [];
       const auxiliaryFiles = hasOwnershipGuard
         ? await factory.class.getAuxiliaryFiles?.({
@@ -591,7 +634,7 @@ export class ChecksProcessor extends FeatureProcessor {
       checkFilePaths.map((path) =>
         factory.class.fromFile({
           outputRoot: this.outputRoot,
-          relativeDirPath: paths.relativeDirPath,
+          relativeDirPath,
           relativeFilePath: toRelativeFilePath(path),
           global: this.global,
         }),
@@ -599,7 +642,7 @@ export class ChecksProcessor extends FeatureProcessor {
     );
 
     this.logger.debug(
-      `Successfully loaded ${loaded.length} ${this.toolTarget} checks from ${paths.relativeDirPath}`,
+      `Successfully loaded ${loaded.length} ${this.toolTarget} checks from ${relativeDirPath}`,
     );
     return loaded;
   }
