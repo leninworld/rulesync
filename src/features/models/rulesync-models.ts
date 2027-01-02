@@ -122,6 +122,7 @@ export const MODELS_OVERRIDE_TOOL_TARGETS = [
   "opencodev1",
   "pi",
   "qwencode",
+  "vibe",
 ] as const;
 export type ModelsOverrideToolTarget = (typeof MODELS_OVERRIDE_TOOL_TARGETS)[number];
 
@@ -163,6 +164,7 @@ export const RulesyncModelsFileSchema = v.looseObject({
   opencodev1: v.optional(ModelsToolOverrideSchema),
   pi: v.optional(ModelsToolOverrideSchema),
   qwencode: v.optional(ModelsToolOverrideSchema),
+  vibe: v.optional(ModelsToolOverrideSchema),
 });
 
 export type RulesyncModel = v.InferOutput<typeof RulesyncModelSchema>;

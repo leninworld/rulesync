@@ -57,7 +57,7 @@ Rulesync supports both **generation** and **import** for All of the major AI cod
 | Trae CN                   | traecn             | ✅ 🌏 |        |          |        |          |           |        |       |             |        |           |
 | Continue ⚠️               | continue           | ✅ 🌏 | ✅ 🌏  |  ✅ 🌏   |        |  ✅ 🌏   |           | ✅ 🌏  | ✅ 🌏 |     🌏      |        |           |
 | Snowflake Cortex Code     | cortexcode         |  ✅   |        |    🌏    |        |          |   ✅ 🌏   | ✅ 🌏  | ✅ 🌏 |             |        |           |
-| Vibe Code                 | vibe               | ✅ 🌏 |   ✅   | ✅ 🌏 🔧 |        |          |   ✅ 🌏   | ✅ 🌏  | ✅ 🌏 |    ✅ 🌏    |        |           |
+| Vibe Code                 | vibe               | ✅ 🌏 |   ✅   | ✅ 🌏 🔧 | ✅ 🌏  |          |   ✅ 🌏   | ✅ 🌏  | ✅ 🌏 |    ✅ 🌏    |        |           |
 | Vibe Code plugin          | vibe-plugin        |       |        |    ✅    |        |          |    ✅     |   ✅   |  ✅   |             |        |           |
 | Qoder                     | qoder              | ✅ 🌏 |   ✅   |  ✅ 🌏   |        |  ✅ 🌏   |   ✅ 🌏   | ✅ 🌏  | ✅ 🌏 |    ✅ 🌏    |        |           |
 | Qoder CN                  | qodercn            | ✅ 🌏 |        |  ✅ 🌏   |        |  ✅ 🌏   |   ✅ 🌏   | ✅ 🌏  | ✅ 🌏 |    ✅ 🌏    |        |           |

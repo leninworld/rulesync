@@ -336,6 +336,7 @@ describe("shared-file write derivation", () => {
         ],
         ".vibe/config.toml": [
           "mcp",
+          "models",
           "permissions",
         ],
         ".zcode/cli/config.json": [

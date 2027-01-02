@@ -139,7 +139,7 @@ The tables below show whether each tool supports a given feature (✅ = supporte
 | Trae CN                   |  ✅   |        |     |        |          |           |        |       |             |        |           |
 | Continue ⚠️               |  ✅   |   ✅   | ✅  |        |    ✅    |           |   ✅   |  ✅   |     ✅      |        |           |
 | Snowflake Cortex Code     |  ✅   |        | ✅  |        |          |    ✅     |   ✅   |  ✅   |             |        |           |
-| Vibe Code                 |  ✅   |   ✅   | ✅  |        |          |    ✅     |   ✅   |  ✅   |     ✅      |        |           |
+| Vibe Code                 |  ✅   |   ✅   | ✅  |   ✅   |          |    ✅     |   ✅   |  ✅   |     ✅      |        |           |
 | Vibe Code plugin          |       |        | ✅  |        |          |    ✅     |   ✅   |  ✅   |             |        |           |
 | Qoder                     |  ✅   |   ✅   | ✅  |        |    ✅    |    ✅     |   ✅   |  ✅   |     ✅      |        |           |
 | Qoder CN                  |  ✅   |        | ✅  |        |    ✅    |    ✅     |   ✅   |  ✅   |     ✅      |        |           |

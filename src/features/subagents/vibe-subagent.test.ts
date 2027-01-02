@@ -409,7 +409,7 @@ describe("VibeSubagent", () => {
     }
   });
 
-  it("should drop and warn about the config fields Vibe added in v3.2.2 to v3.2.9 on an agent_type agent profile", () => {
+  it("should drop and warn about the config fields Vibe added in v3.2.2 to v3.2.10 on an agent_type agent profile", () => {
     const added = {
       experimental_enable_final_message_guidance: true,
       experimental_shared_app_server: true,
@@ -423,6 +423,7 @@ describe("VibeSubagent", () => {
       max_resident_sessions: 4,
       headless_keep_processes: true,
       experimental_minimal_harness_prompt: true,
+      smart_approve_classifier_timeout_seconds: 30,
     };
     const rulesyncSubagent = new RulesyncSubagent({
       outputRoot: testDir,
