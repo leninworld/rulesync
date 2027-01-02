@@ -281,7 +281,10 @@ describe("AntigravityPortablePluginHooks", () => {
         { ...bash("ls"), tool_name: `${"a".repeat(60)}!` },
       );
 
-      expect(answer).toMatchObject({ decision: "deny" });
+      expect(answer).toMatchObject({
+        decision: "deny",
+        reason: expect.stringContaining("matcher could not be evaluated"),
+      });
     });
 
     it.each([

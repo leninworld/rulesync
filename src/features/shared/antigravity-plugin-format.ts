@@ -107,18 +107,19 @@ export async function detectAntigravityPluginFormat(
 
 /**
  * The format `antigravity-plugin` can have written at `outputRoot`, for
- * retiring it. Only a root 1.1.0 manifest makes it the portable one: a plugin
- * of another version is some other target's or the user's, whose `mcp.json` is
- * not this target's to delete.
+ * retiring it. Only a root 1.1.0 manifest that no other one takes precedence
+ * over makes it the portable one: any other Agent Plugins manifest is some
+ * other target's or the user's, whose `mcp.json` is not this target's to delete.
  */
 export async function detectWrittenAntigravityPluginFormat(
   outputRoot: string,
 ): Promise<AntigravityPluginFormat> {
-  const isWritten = await declaresSchema({
-    path: join(outputRoot, ANTIGRAVITY_PLUGIN_MANIFEST_FILE_NAME),
-    kind: "plugin",
-  });
-  return isWritten ? "agent-plugins" : "native";
+  const [effective] = await readExistingManifests(outputRoot);
+  return effective?.path === join(outputRoot, ANTIGRAVITY_PLUGIN_MANIFEST_FILE_NAME) &&
+    effective.manifest?.$schema ===
+      agentPluginsSchemaUrl({ version: AGENT_PLUGINS_1_1_0, kind: "plugin" })
+    ? "agent-plugins"
+    : "native";
 }
 
 /** Whether the file at `path` declares the 1.1.0 `$schema` of `kind`. */

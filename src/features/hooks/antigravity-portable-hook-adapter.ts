@@ -257,8 +257,13 @@ function isMatched({ name, args }) {
   if (matcher === "" || matcher === "*" || typeof name !== "string") return true;
   // With a time limit: an expression that backtracks for too long would block this
   // script until the client gives up on it and lets the call through.
-  const matches = (pattern, names) =>
-    runInNewContext("names.some((name) => new RegExp(pattern).test(name))", { pattern, names }, { timeout: ${MATCHER_TIMEOUT_MS} });
+  const matches = (pattern, names) => {
+    try {
+      return runInNewContext("names.some((name) => new RegExp(pattern).test(name))", { pattern, names }, { timeout: ${MATCHER_TIMEOUT_MS} });
+    } catch (error) {
+      throw new Error("The hook's matcher could not be evaluated: " + error.message);
+    }
+  };
   // Antigravity puts the plugin's name before the name of a server it bundles.
   const prefix = pluginName() + "_";
   const withoutPlugin = (server) => (server.startsWith(prefix) ? [server, server.slice(prefix.length)] : [server]);
