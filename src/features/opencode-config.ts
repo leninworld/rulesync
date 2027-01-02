@@ -113,13 +113,11 @@ function isEmptyConfigValue({ key, value }: { key: string; value: unknown }): bo
     return value.length === 0;
   }
   if (key === "mcp" && isRecord(value)) {
-    const servers = isRecord(value.servers) ? value.servers : value;
-    return Object.entries(servers).every(
-      ([name, entry]) =>
-        !isRecord(entry) ||
-        isDeeplyEmpty(entry) ||
-        // V2 takes an object of milliseconds here, which has none of the keys of a server.
-        (name === "timeout" && !["type", "command", "url"].some((k) => Object.hasOwn(entry, k))),
+    // The servers as the import reads them, from either layout.
+    const servers = lowerOpencodeV2Mcp(value);
+    return (
+      !isRecord(servers) ||
+      Object.values(servers).every((server) => !isRecord(server) || isDeeplyEmpty(server))
     );
   }
   if (isRecord(value)) {

@@ -127,15 +127,18 @@ describe("opencode-config", () => {
       expect(await warn()).toEqual([]);
     });
 
-    it.each([{ timeout: { type: "remote", url: "https://a.example" } }, { s: { command: ["a"] } }])(
-      "names an mcp key with the server %j",
-      async (mcp) => {
-        await writeFileContent(join(testDir, "opencode.json"), JSON.stringify({ mcp }));
-        await writeFileContent(join(testDir, "opencode.jsonc"), '{ "model": "a/b" }');
+    it.each([
+      { timeout: { type: "remote", url: "https://a.example" } },
+      { s: { command: ["a"] } },
+      { servers: {}, s: { type: "local", command: ["a"] } },
+      { servers: { type: "local", command: ["a"] } },
+      { timeout: { enabled: false } },
+    ])("names an mcp key with the server %j", async (mcp) => {
+      await writeFileContent(join(testDir, "opencode.json"), JSON.stringify({ mcp }));
+      await writeFileContent(join(testDir, "opencode.jsonc"), '{ "model": "a/b" }');
 
-        expect(await warn()).toHaveLength(1);
-      },
-    );
+      expect(await warn()).toHaveLength(1);
+    });
 
     it("looks in the global directory and in MiMo Code's own", async () => {
       for (const file of [".config/opencode/opencode", ".mimocode/mimocode"]) {
