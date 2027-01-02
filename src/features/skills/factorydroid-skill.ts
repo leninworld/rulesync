@@ -1,6 +1,8 @@
+import { join } from "node:path";
+
 import {
   FACTORYDROID_REVIEW_GUIDELINES_DIR_NAME,
-  FACTORYDROID_REVIEW_GUIDELINES_DIR_PATH,
+  FACTORYDROID_SECURITY_REVIEW_GUIDELINES_DIR_NAME,
   FACTORYDROID_SKILLS_DIR_PATH,
 } from "../../constants/factorydroid-paths.js";
 import { SKILL_FILE_NAME } from "../../constants/general.js";
@@ -210,15 +212,15 @@ export class FactorydroidSkill extends ToolSkill {
    * Whether a name in `.factory/skills/` belongs to the skills feature at this
    * scope.
    *
-   * Project-scoped `review-guidelines/` does not. The checks feature writes
-   * Factory's review guidelines there (see `FactorydroidCheck`), because
+   * Project-scoped `review-guidelines/` and `security-review-guidelines/` do
+   * not. The checks feature writes Factory's review guidelines there (see `FactorydroidCheck`), because
    * Factory's automated reviewer reads that exact path, so the path has a
    * single owner in every direction: the skills feature neither generates it,
    * nor imports it as a skill, nor deletes it as an orphan on
    * `generate --delete`. Ownership cannot be decided from the file's shape
-   * instead — Factory's own documented example has no frontmatter, so a
-   * hand-authored `review-guidelines` is indistinguishable from a generated one
-   * until it is too late to put it back.
+   * instead — files rulesync wrote earlier have no frontmatter and a
+   * hand-authored one may have none either, so the two are indistinguishable
+   * until it is too late to put the file back.
    *
    * The comparison is case-folded like every other skill-directory identity,
    * because `Review-Guidelines/` is the same file as `review-guidelines/` on
@@ -238,7 +240,10 @@ export class FactorydroidSkill extends ToolSkill {
   }): boolean {
     return (
       !global &&
-      caseFoldIdentity(dirName) === caseFoldIdentity(FACTORYDROID_REVIEW_GUIDELINES_DIR_NAME)
+      [
+        FACTORYDROID_REVIEW_GUIDELINES_DIR_NAME,
+        FACTORYDROID_SECURITY_REVIEW_GUIDELINES_DIR_NAME,
+      ].some((name) => caseFoldIdentity(dirName) === caseFoldIdentity(name))
     );
   }
 
@@ -283,7 +288,7 @@ export class FactorydroidSkill extends ToolSkill {
       return null;
     }
     return (
-      `the checks feature owns ${toPosixPath(FACTORYDROID_REVIEW_GUIDELINES_DIR_PATH)}, ` +
+      `the checks feature owns ${toPosixPath(join(FACTORYDROID_SKILLS_DIR_PATH, dirName))}, ` +
       `because ` +
       `Factory's reviewer reads it, and the skills feature can no longer delete it either. ` +
       `Move the content to \`.rulesync/checks/\`, or rename the skill to generate it. If an ` +

@@ -198,7 +198,8 @@ Look for injection vulnerabilities.
         expect(generatedContent).toContain("## security");
         expect(generatedContent).toContain("Look for injection vulnerabilities.");
         // Plain prose: neither file takes frontmatter.
-        expect(generatedContent.startsWith("---")).toBe(false);
+        // Only Factory's file is a skill, which needs a name and a description.
+        expect(generatedContent.startsWith("---")).toBe(target === "factorydroid");
         return;
       }
       if (target === "amp") {
@@ -608,6 +609,26 @@ Enforce kebab-case file names.
     expect(importedContent).toContain("id: no-sql-concat");
     expect(importedContent).toContain("blocking: true");
     expect(importedContent).toContain("Build SQL with parameters.");
+  });
+
+  it("should write factorydroid checks for both reviews and sweep the one left over", async () => {
+    const testDir = getTestDir();
+    const source = join(testDir, RULESYNC_CHECKS_RELATIVE_DIR_PATH, "authz.md");
+    const security = join(testDir, ".factory", "skills", "security-review-guidelines", "SKILL.md");
+    await writeFileContent(
+      source,
+      '---\ntargets: ["factorydroid"]\nfactorydroid:\n  review: both\n---\nCheck the caller.\n',
+    );
+    await runGenerate({ target: "factorydroid", features: "checks" });
+    expect(await readFileContent(security)).toContain("Check the caller.");
+
+    await writeFileContent(source, '---\ntargets: ["factorydroid"]\n---\nCheck the caller.\n');
+    await runGenerate({ target: "factorydroid", features: "checks", deleteFiles: true });
+
+    expect(await fileExists(security)).toBe(false);
+    expect(
+      await readFileContent(join(testDir, ".factory", "skills", "review-guidelines", "SKILL.md")),
+    ).toContain("Check the caller.");
   });
 
   it("should round-trip factorydroid checks through import", async () => {

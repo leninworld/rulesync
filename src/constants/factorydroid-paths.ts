@@ -74,3 +74,10 @@ export const FACTORYDROID_REVIEW_GUIDELINES_DIR_PATH = join(
   FACTORYDROID_SKILLS_DIR_PATH,
   FACTORYDROID_REVIEW_GUIDELINES_DIR_NAME,
 );
+
+/**
+ * The skill Factory's Security Review reads on top of its own methodology, in
+ * `/security-review`, `@droid security` and the automatic reviews alike.
+ * @see https://docs.factory.com/automations/security-review#custom-guidelines
+ */
+export const FACTORYDROID_SECURITY_REVIEW_GUIDELINES_DIR_NAME = "security-review-guidelines";

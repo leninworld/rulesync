@@ -12,21 +12,28 @@ import { FactorydroidCheck } from "./factorydroid-check.js";
 import { RulesyncCheck } from "./rulesync-check.js";
 
 const GUIDELINES_DIR = join(".factory", "skills", "review-guidelines");
+const SECURITY_DIR = join(".factory", "skills", "security-review-guidelines");
 
 const checkOf = ({
   name,
   body,
   description,
+  review,
 }: {
   name: string;
   body: string;
   description?: string;
+  review?: string;
 }): RulesyncCheck =>
   new RulesyncCheck({
     outputRoot: ".",
     relativeDirPath: RULESYNC_CHECKS_RELATIVE_DIR_PATH,
     relativeFilePath: `${name}.md`,
-    frontmatter: { targets: ["*"], ...(description !== undefined && { description }) },
+    frontmatter: {
+      targets: ["*"],
+      ...(description !== undefined && { description }),
+      ...(review !== undefined && { factorydroid: { review } }),
+    },
     body,
   });
 
@@ -44,26 +51,131 @@ describe("FactorydroidCheck", () => {
     vi.restoreAllMocks();
   });
 
-  const writeGuidelines = async (content: string): Promise<void> => {
-    await ensureDir(join(testDir, GUIDELINES_DIR));
-    await writeFileContent(join(testDir, GUIDELINES_DIR, SKILL_FILE_NAME), content);
+  const writeGuidelines = async (content: string, dir = GUIDELINES_DIR): Promise<void> => {
+    await ensureDir(join(testDir, dir));
+    await writeFileContent(join(testDir, dir, SKILL_FILE_NAME), content);
   };
+  const generate = (rulesyncChecks: RulesyncCheck[], logger = createMockLogger()) =>
+    FactorydroidCheck.fromRulesyncChecks({
+      outputRoot: testDir,
+      relativeDirPath: RULESYNC_CHECKS_RELATIVE_DIR_PATH,
+      rulesyncChecks,
+      logger,
+    });
+
+  describe("the security review", () => {
+    it("writes each check to the reviews its factorydroid.review names", async () => {
+      const logger = createMockLogger();
+      const files = await generate(
+        [
+          checkOf({ name: "a", body: "A." }),
+          checkOf({ name: "b", body: "B.", review: "security" }),
+          checkOf({ name: "c", body: "C.", review: "both" }),
+          checkOf({ name: "d", body: "D.", review: "other" }),
+        ],
+        logger,
+      );
+
+      expect(files.map((file) => file.getRelativeDirPath())).toEqual([
+        GUIDELINES_DIR,
+        SECURITY_DIR,
+      ]);
+      const [code, security] = files.map((file) => file.getFileContent());
+      expect(code!.match(/^## .$/gm)).toEqual(["## a", "## c", "## d"]);
+      expect(security!.match(/^## .$/gm)).toEqual(["## b", "## c"]);
+      expect(security).toMatch(/^---\nname: security-review-guidelines\ndescription: /);
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('"d" is "other"'));
+    });
+
+    it("leaves only the hand-written one of the two files alone", async () => {
+      await writeGuidelines("Ours.\n", SECURITY_DIR);
+      const logger = createMockLogger();
+
+      const files = await generate([checkOf({ name: "a", body: "A.", review: "both" })], logger);
+
+      expect(files.map((file) => file.getRelativeDirPath())).toEqual([GUIDELINES_DIR]);
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringContaining("named `security-review-guidelines`"),
+      );
+      const canDelete = (relativeDirPath: string) =>
+        FactorydroidCheck.canDeleteAuxiliaryFiles({ outputRoot: testDir, relativeDirPath });
+      expect(await canDelete(SECURITY_DIR)).toBe(false);
+      expect(await canDelete(GUIDELINES_DIR)).toBe(true);
+    });
+
+    it("joins a check of both files on import and keeps different ones apart", () => {
+      const load = (relativeDirPath: string, fileContent: string) =>
+        new FactorydroidCheck({
+          outputRoot: testDir,
+          relativeDirPath,
+          relativeFilePath: SKILL_FILE_NAME,
+          fileContent,
+        }).toRulesyncChecks();
+      const section = (name: string, body: string) =>
+        `<!-- rulesync:check:${name} -->\n## ${name}\n\n${body}\n\n`;
+
+      const merged = FactorydroidCheck.mergeImportedChecks([
+        ...load(GUIDELINES_DIR, section("same", "S.") + section("diff", "One.")),
+        ...load(SECURITY_DIR, section("same", "S.") + section("diff", "Two.") + section("x", "X.")),
+      ]);
+
+      expect(
+        merged.map((check) => [
+          check.getRelativeFilePath(),
+          check.getBody(),
+          check.getFrontmatter().factorydroid,
+        ]),
+      ).toEqual([
+        ["same.md", "S.", { review: "both" }],
+        ["diff.md", "One.", undefined],
+        ["diff-security.md", "Two.", { review: "security" }],
+        ["x.md", "X.", { review: "security" }],
+      ]);
+    });
+  });
+
+  it.each(["\n", "\r\n"])(
+    "treats the file it wrote as generated with line ending %j",
+    async (eol) => {
+      const checks = [checkOf({ name: "a", body: "A." })];
+      const [file] = await generate(checks);
+      await writeGuidelines(file!.getFileContent().replaceAll("\n", eol));
+
+      expect(await generate(checks)).toHaveLength(1);
+      expect(await FactorydroidCheck.canDeleteAuxiliaryFiles({ outputRoot: testDir })).toBe(true);
+    },
+  );
+
+  it("protects text below the generated frontmatter", async () => {
+    await writeGuidelines(
+      "---\nname: review-guidelines\ndescription: Repository-specific rules for code review.\n---\n\nOurs.\n",
+    );
+
+    expect(await generate([checkOf({ name: "a", body: "A." })])).toEqual([]);
+    expect(await FactorydroidCheck.canDeleteAuxiliaryFiles({ outputRoot: testDir })).toBe(false);
+  });
 
   describe("getSettablePaths", () => {
-    it("should point at the review-guidelines skill in both scopes", () => {
+    it("should point at the two guidelines skills in both scopes", () => {
+      const additionalFiles = [
+        { relativeDirPath: SECURITY_DIR, relativeFilePath: SKILL_FILE_NAME },
+      ];
       expect(FactorydroidCheck.getSettablePaths()).toEqual({
         relativeDirPath: GUIDELINES_DIR,
         relativeFilePath: SKILL_FILE_NAME,
+        additionalFiles,
       });
       expect(FactorydroidCheck.getSettablePaths({ global: true })).toEqual({
         relativeDirPath: GUIDELINES_DIR,
         relativeFilePath: SKILL_FILE_NAME,
+        additionalFiles,
       });
     });
   });
 
   describe("fromRulesyncChecks", () => {
-    it("should aggregate every check into one frontmatter-free file", async () => {
+    it("should aggregate every check into one skill file", async () => {
       const [check] = await FactorydroidCheck.fromRulesyncChecks({
         outputRoot: testDir,
         relativeDirPath: RULESYNC_CHECKS_RELATIVE_DIR_PATH,
@@ -74,9 +186,10 @@ describe("FactorydroidCheck", () => {
       });
 
       const content = check!.getFileContent();
-      // Factory's documented example is plain Markdown; frontmatter here would
-      // also read back as a hand-written preamble.
-      expect(content).not.toMatch(/^---/);
+      // Factory ignores a skill without a name and a description.
+      expect(content).toMatch(
+        /^---\nname: review-guidelines\ndescription: Repository-specific rules for code review\.\n---\n\n<!--/,
+      );
       expect(content).toContain("<!-- rulesync:check:hooks-rules -->");
       expect(content).toContain("## hooks-rules");
       expect(content).toContain("Flag React hooks rules violations.");
