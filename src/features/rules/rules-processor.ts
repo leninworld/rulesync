@@ -85,10 +85,34 @@ const findClineNonRuleSubdir = (segment: string | undefined) =>
   CLINE_NON_RULE_SUBDIRS.find((directory) => directory === segment?.toLowerCase());
 
 /**
+ * Whether `dirPath` is a link to the `workflows/` beside it, whose files the
+ * commands import already reads. A link that cannot be followed is none, and
+ * neither is one to a directory that `workflows` merely links to as well.
+ */
+const isLinkToClineWorkflows = ({
+  dirPath,
+  rulesDirPath,
+}: {
+  dirPath: string;
+  rulesDirPath: string;
+}): boolean => {
+  try {
+    return (
+      lstatSync(dirPath).isSymbolicLink() &&
+      isSameInode(
+        statSync(dirPath, { bigint: true }),
+        lstatSync(join(rulesDirPath, "workflows"), { bigint: true }),
+      )
+    );
+  } catch {
+    return false;
+  }
+};
+
+/**
  * Whether `dirPath` is a directory of `.clinerules/` that Cline leaves out of its
  * rules, also when a case-insensitive file system lists it as `Workflows/`, or
- * when it is a link beside the directory that leads to it: the commands import
- * already reads those files.
+ * when it is a link to `workflows/`.
  */
 const isClineNonRuleDir = ({
   dirPath,
@@ -100,16 +124,8 @@ const isClineNonRuleDir = ({
   const name = relative(rulesDirPath, dirPath);
   const directory = findClineNonRuleSubdir(name);
   const options = { bigint: true, throwIfNoEntry: false } as const;
-  if (
-    directory === undefined &&
-    dirname(name) === "." &&
-    lstatSync(dirPath, options)?.isSymbolicLink()
-  ) {
-    const target = statSync(dirPath, options);
-    return CLINE_NON_RULE_SUBDIRS.some((subdir) => {
-      const reserved = statSync(join(rulesDirPath, subdir), options);
-      return target !== undefined && reserved !== undefined && isSameInode(target, reserved);
-    });
+  if (directory === undefined && dirname(name) === ".") {
+    return isLinkToClineWorkflows({ dirPath, rulesDirPath });
   }
   if (directory === undefined || directory === name) {
     return directory !== undefined;
