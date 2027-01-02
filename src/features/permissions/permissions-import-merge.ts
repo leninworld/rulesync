@@ -21,7 +21,7 @@ import { isStricterAction } from "./single-action-collapse.js";
  * Merge an imported canonical document into the one already on disk, so
  * importing from a second tool does not discard what the first contributed.
  *
- * The rule mirrors {@link RulesyncPermissions.forTarget}: categories merge
+ * The rule mirrors `RulesyncPermissions.forTarget`: categories merge
  * **per category**. A category the import carries replaces the existing
  * category (the imported tool is authoritative for what it maps), or, with
  * a `baseline`, takes the changes made in the tool (see below); a category

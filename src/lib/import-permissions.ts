@@ -1,12 +1,10 @@
 import {
-  mergeImportedJson,
-  withoutReadBackBlockKeys,
   keepToolRestrictions,
+  type KeptBlock,
+  mergeImportedJson,
+  type PermissionsImportBaseline,
+  withoutReadBackBlockKeys,
   withoutToolScopedPermission,
-} from "../features/permissions/permissions-import-merge.js";
-import type {
-  KeptBlock,
-  PermissionsImportBaseline,
 } from "../features/permissions/permissions-import-merge.js";
 import { PermissionsProcessor } from "../features/permissions/permissions-processor.js";
 import {

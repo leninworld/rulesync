@@ -198,9 +198,10 @@ export class RulesyncPermissions extends RulesyncFile {
    * Warn about the shared `deny` and `ask` rules the tool's own block keeps
    * from it: a block key replaces a shared category for the tool wholesale,
    * so a shared restriction for which the key has no rule at least as strict,
-   * on the same pattern or a glob covering it, does not reach the tool. That is how a copy an import put
-   * there (see {@link mergeImportedJson}) misses a restriction added to the
-   * shared block later. `categoryScope` names the block key of a category.
+   * on the same pattern or a glob covering it, does not reach the tool. That is
+   * how a copy an import put there (see `mergeImportedJson` in
+   * `permissions-import-merge.ts`) misses a restriction added to the shared
+   * block later. `categoryScope` names the block key of a category.
    */
   warnHiddenSharedRestrictions({
     toolTarget,
