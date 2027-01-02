@@ -58,6 +58,7 @@ const VIBE_MODELS_KEYS = ["providers", "models", "active_model"] as const;
 
 /** Vibe's built-in provider, whose models the config need not declare. */
 const MISTRAL_PROVIDER_ID = "mistral";
+const MISTRAL_API_KEY_ENV_VAR = "MISTRAL_API_KEY";
 
 const MISTRAL_NPM = "@ai-sdk/mistral";
 const OPENAI_COMPATIBLE_NPM = "@ai-sdk/openai-compatible";
@@ -141,7 +142,7 @@ function toVibeProvider({
       skip: `${label} its ID is empty or contains a "/", which separates it from the model in an \`alias\`.`,
     };
   }
-  const npm = provider.npm ?? OPENAI_COMPATIBLE_NPM;
+  const npm = provider.npm ?? (id === MISTRAL_PROVIDER_ID ? MISTRAL_NPM : OPENAI_COMPATIBLE_NPM);
   if (!Object.hasOwn(VIBE_PROTOCOL_BY_NPM, npm)) {
     return {
       skip: `${label} Rulesync does not map its package ${quoteForLog(npm)} to a Vibe \`api_style\` (it maps ${Object.keys(VIBE_PROTOCOL_BY_NPM).join(", ")}).`,
@@ -162,7 +163,6 @@ function toVibeProvider({
     api_base: api,
     ...(envKey !== undefined && { api_key_env_var: envKey }),
     ...VIBE_PROTOCOL_BY_NPM[npm],
-    ...(id === MISTRAL_PROVIDER_ID && { backend: "mistral" }),
   };
 }
 
@@ -192,6 +192,15 @@ function toVibeModel({
   };
 }
 
+/**
+ * Whether the source means Vibe's built-in `mistral` provider: it names no base
+ * URL and no other package. Its models are written without a provider entry.
+ */
+const isBuiltInProvider = (id: string, provider: RulesyncModelProvider): boolean =>
+  id === MISTRAL_PROVIDER_ID &&
+  !nonEmptyString(provider.api) &&
+  (provider.npm ?? MISTRAL_NPM) === MISTRAL_NPM;
+
 type GeneratedModel = { providerId: string; modelKey: string; entry: VibeEntry };
 
 /** Every entry the source yields for Vibe, in source order. */
@@ -205,12 +214,20 @@ function toVibeEntries({
   const generated = { providers: new Map<string, VibeEntry>(), models: [] as GeneratedModel[] };
   for (const [providerId, provider] of Object.entries(providers)) {
     if (isPrototypePollutionKey(providerId)) continue;
-    const entry = toVibeProvider({ id: providerId, provider });
-    if (typeof entry.skip === "string") {
-      logger?.warn(entry.skip);
-      continue;
+    if (isBuiltInProvider(providerId, provider)) {
+      if (provider.env?.[0] !== undefined && provider.env[0] !== MISTRAL_API_KEY_ENV_VAR) {
+        logger?.warn(
+          `${LABEL}: not writing the \`env\` of provider ${quoteForLog(providerId)}: without an \`api\` Vibe uses its built-in provider, which reads ${MISTRAL_API_KEY_ENV_VAR}.`,
+        );
+      }
+    } else {
+      const entry = toVibeProvider({ id: providerId, provider });
+      if (typeof entry.skip === "string") {
+        logger?.warn(entry.skip);
+        continue;
+      }
+      generated.providers.set(providerId, entry);
     }
-    generated.providers.set(providerId, entry);
     for (const [modelKey, model] of Object.entries(provider.models ?? {})) {
       if (isPrototypePollutionKey(modelKey)) continue;
       if (model.id === "" || modelKey === "") {
@@ -287,26 +304,44 @@ function mergeVibeProviders({
       continue;
     }
     const next = mergeVibeProvider({ existing: previous, generated: entry, logger });
-    if (!isDeepStrictEqual({ ...previous }, next)) changed.push(name);
+    if (!isDeepStrictEqual({ ...previous }, next)) {
+      changed.push(describeChange({ name, previous, next }));
+    }
     merged[index] = next;
   }
-  warnChangedEntries({ what: "provider(s)", names: changed, logger });
+  warnChangedEntries({ what: "provider(s)", changes: changed, logger });
   return merged;
+}
+
+/** An entry's name for the warning below, with the fields the write removes from it. */
+function describeChange({
+  name,
+  previous,
+  next,
+}: {
+  name: string;
+  previous: VibeEntry;
+  next: VibeEntry;
+}): string {
+  const removed = Object.keys(previous).filter((field) => !Object.hasOwn(next, field));
+  return removed.length === 0
+    ? quoteForLog(name)
+    : `${quoteForLog(name)} (removing ${formatNames(removed)})`;
 }
 
 /** Warn about existing entries a write changes, so none changes silently. */
 function warnChangedEntries({
   what,
-  names,
+  changes,
   logger,
 }: {
   what: string;
-  names: readonly string[];
+  changes: readonly string[];
   logger?: Logger;
 }): void {
-  if (names.length === 0) return;
+  if (changes.length === 0) return;
   logger?.warn(
-    `${LABEL}: updating ${what} in config.toml with the generated entries (fields Rulesync has no slot for are kept): ${formatNames(names)}.`,
+    `${LABEL}: updating ${what} in config.toml with the generated entries (fields Rulesync has no slot for are kept): ${changes.join(", ")}.`,
   );
 }
 
@@ -321,21 +356,24 @@ function listVibeModels(models: unknown): [alias: string | undefined, entry: unk
 
 /**
  * The index of the entry a generated model is written over, or -1: the one
- * with its alias, else one of the same provider whose alias is the bare model
- * key. Import reads the latter under that key, so without it an import
- * followed by a generate would list the model twice.
+ * with its alias, else one whose alias is the bare model key. Import reads the
+ * latter under that key, so without it an import followed by a generate would
+ * list the model twice. An entry of another provider is another model, whatever
+ * its alias: `openai/gpt-5` is also how OpenRouter names one.
  */
 function findExistingModel({
   merged,
   item,
-  generatedAliases,
 }: {
   merged: readonly [alias: string | undefined, entry: unknown][];
   item: GeneratedModel;
-  generatedAliases: ReadonlySet<unknown>;
 }): number {
-  const exact = merged.findLastIndex(([alias]) => alias === item.entry.alias);
-  if (exact !== -1 || generatedAliases.has(item.modelKey)) return exact;
+  const exact = merged.findLastIndex(
+    ([alias, entry]) =>
+      alias === item.entry.alias &&
+      (!isRecord(entry) || (entry.provider ?? item.providerId) === item.providerId),
+  );
+  if (exact !== -1) return exact;
   return merged.findLastIndex(
     ([alias, entry]) =>
       alias === item.modelKey && isRecord(entry) && entry.provider === item.providerId,
@@ -356,13 +394,18 @@ function mergeVibeModels({
   logger?: Logger;
 }): { models: unknown; aliases: ReadonlyMap<GeneratedModel, string> } {
   const merged = listVibeModels(existing);
-  const generatedAliases = new Set(generated.map(({ entry }) => entry.alias));
   const aliases = new Map<GeneratedModel, string>();
   const changed: string[] = [];
   for (const item of generated) {
-    const index = findExistingModel({ merged, item, generatedAliases });
+    const index = findExistingModel({ merged, item });
     const [existingAlias, previous] = merged[index] ?? [];
     const alias = existingAlias ?? toVibeAlias(item);
+    if (index === -1 && merged.some(([other]) => other === alias)) {
+      logger?.warn(
+        `${LABEL}: skipping model ${quoteForLog(item.modelKey)} of provider ${quoteForLog(item.providerId)}: config.toml uses its alias ${quoteForLog(alias)} for a model of another provider. Give that entry another \`alias\`.`,
+      );
+      continue;
+    }
     aliases.set(item, alias);
     const entry = { ...item.entry, alias };
     if (!isRecord(previous)) {
@@ -371,10 +414,12 @@ function mergeVibeModels({
       continue;
     }
     const next = { ...entry, ...withoutKeys(previous, MAPPED_MODEL_FIELDS) };
-    if (!isDeepStrictEqual({ ...previous, alias }, next)) changed.push(alias);
+    if (!isDeepStrictEqual({ ...previous, alias }, next)) {
+      changed.push(describeChange({ name: alias, previous, next }));
+    }
     merged[index] = [alias, next];
   }
-  warnChangedEntries({ what: "model(s)", names: changed, logger });
+  warnChangedEntries({ what: "model(s)", changes: changed, logger });
   return {
     models: isRecord(existing) ? Object.fromEntries(merged) : merged.map(([, entry]) => entry),
     aliases,
@@ -383,17 +428,20 @@ function mergeVibeModels({
 
 /**
  * The `active_model` for the source's default, or `undefined`, with a warning:
- * Vibe does not start on an alias it does not know. The models of the built-in
- * `mistral` provider go by their bare IDs.
+ * Vibe falls back to its own default on an alias it does not know. The built-in
+ * models of the `mistral` provider go by their bare IDs, also when the source
+ * replaces that provider.
  */
 function toActiveModel({
   defaultValue,
   providers,
+  generated,
   aliases,
   logger,
 }: {
   defaultValue: ModelsDefault;
   providers: Record<string, RulesyncModelProvider>;
+  generated: ReturnType<typeof toVibeEntries>;
   aliases: ReadonlyMap<GeneratedModel, string>;
   logger?: Logger;
 }): string | undefined {
@@ -403,22 +451,25 @@ function toActiveModel({
     candidates.find(([{ modelKey }]) => modelKey === model) ??
     candidates.find(([{ entry }]) => entry.name === model);
   if (found !== undefined) return found[1];
-  // A declared `mistral` without an `api` is not written, which leaves Vibe's
-  // built-in one in place.
+  // Not for a declared provider that was skipped: its models would go to another
+  // endpoint than the source says. Nor for a declared model that was skipped.
   const declared = Object.hasOwn(providers, provider) ? providers[provider] : undefined;
-  if (provider === MISTRAL_PROVIDER_ID && !nonEmptyString(declared?.api)) {
+  const isUsable =
+    declared === undefined ||
+    ((generated.providers.has(provider) || isBuiltInProvider(provider, declared)) &&
+      !Object.hasOwn(declared.models ?? {}, model));
+  if (provider === MISTRAL_PROVIDER_ID && isUsable) {
     return resolveDefaultModelId({ defaultValue, providers });
   }
   logger?.warn(
-    `${LABEL}: not writing the default model: ${quoteForLog(`${provider}/${model}`)} is neither a model Rulesync writes for Vibe nor one of Vibe's built-in \`${MISTRAL_PROVIDER_ID}\` provider, and Vibe does not start on an \`active_model\` it does not know.`,
+    `${LABEL}: not writing the default model: ${quoteForLog(`${provider}/${model}`)} is neither a model Rulesync writes for Vibe nor one of Vibe's built-in \`${MISTRAL_PROVIDER_ID}\` provider, and Vibe falls back to its own default on an \`active_model\` it does not know.`,
   );
   return undefined;
 }
 
 /** The `npm` package of a `[[providers]]` entry, or `undefined` when Rulesync maps none. */
 function npmOfVibeProvider(entry: VibeEntry): string | undefined {
-  // Vibe reads a `mistral` entry without a `backend` as the Mistral one.
-  const backend = entry.backend ?? (entry.name === MISTRAL_PROVIDER_ID ? "mistral" : "generic");
+  const backend = entry.backend ?? "generic";
   if (backend === "mistral") return MISTRAL_NPM;
   if (backend !== "generic") return undefined;
   const apiStyle = entry.api_style ?? "openai";
@@ -453,6 +504,12 @@ function fromVibeProvider({
       logger,
     })
   ) {
+    return undefined;
+  }
+  if (VARIABLE_REFERENCE_PATTERN.test(api)) {
+    logger?.warn(
+      `${label} is not imported: its \`api_base\` holds a variable reference, which Vibe reads as plain text but other tools may expand. Generate leaves it in the file.`,
+    );
     return undefined;
   }
   const envKey = nonEmptyString(entry.api_key_env_var);
@@ -556,10 +613,13 @@ function importVibeModels({
 /** The default `active_model` stands for, or `undefined`, with a warning. */
 function fromActiveModel({
   config,
+  isMistralUsable,
   imported,
   logger,
 }: {
   config: Record<string, unknown>;
+  /** Whether `mistral` is the built-in provider or an imported one. */
+  isMistralUsable: boolean;
   imported: ReadonlyMap<string, ModelsDefault>;
   logger?: Logger;
 }): ModelsDefault | undefined {
@@ -569,10 +629,12 @@ function fromActiveModel({
     ([alias, entry]) => alias === active && isRecord(entry) && nonEmptyString(entry.provider),
   );
   // An alias the file does not define is a built-in model's, whose provider is
-  // `mistral`. One with a "/" looks like a model of another config file.
+  // `mistral`. One with a "/" looks like a model of another config file. When the
+  // file points `mistral` elsewhere and that entry was not imported, the default
+  // would send the prompts and the key to the official endpoint instead.
   const candidate =
     imported.get(active) ??
-    (isDefined || active.includes("/")
+    (isDefined || !isMistralUsable || active.includes("/")
       ? undefined
       : { provider: MISTRAL_PROVIDER_ID, model: active });
   if (candidate !== undefined && v.safeParse(ModelsDefaultSchema, candidate).success) {
@@ -602,8 +664,15 @@ function fromVibeConfig({
     const provider = fromVibeProvider({ name, entry, logger });
     if (provider) providers[name] = provider;
   }
+  // The built-in provider is used without being declared, unless the file replaces it.
+  const isMistralBuiltIn = !entries.has(MISTRAL_PROVIDER_ID);
+  if (isMistralBuiltIn) providers[MISTRAL_PROVIDER_ID] = { npm: MISTRAL_NPM };
   const imported = importVibeModels({ models: config.models, providers, logger });
-  const defaultValue = fromActiveModel({ config, imported, logger });
+  if (isMistralBuiltIn && providers[MISTRAL_PROVIDER_ID]?.models === undefined) {
+    delete providers[MISTRAL_PROVIDER_ID];
+  }
+  const isMistralUsable = isMistralBuiltIn || Object.hasOwn(providers, MISTRAL_PROVIDER_ID);
+  const defaultValue = fromActiveModel({ config, isMistralUsable, imported, logger });
   return { providers, ...(defaultValue !== undefined && { default: defaultValue }) };
 }
 
@@ -750,7 +819,8 @@ export class VibeModels extends ToolModels {
       generated: generated.models,
       logger,
     });
-    const activeModel = defaultValue && toActiveModel({ defaultValue, providers, aliases, logger });
+    const activeModel =
+      defaultValue && toActiveModel({ defaultValue, providers, generated, aliases, logger });
     const patch = {
       ...(generated.providers.size > 0 && {
         providers: mergeVibeProviders({

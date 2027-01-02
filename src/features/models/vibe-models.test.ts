@@ -132,7 +132,7 @@ describe("Vibe models mapping", () => {
         backend: "generic",
       },
       { name: "eu", api_base: API, backend: "mistral" },
-      { name: "mistral", api_base: API, api_style: "openai", backend: "mistral" },
+      { name: "mistral", api_base: API, backend: "mistral" },
     ]);
     const messages = warnedMessages(logger);
     expect(messages).toHaveLength(7);
@@ -439,7 +439,7 @@ describe("Vibe models mapping", () => {
 
     expect(await importModels(logger)).toEqual({
       providers: {
-        mistral: { api: API, npm: "@ai-sdk/mistral", models: { x: { id: "y" } } },
+        mistral: { api: API, npm: "@ai-sdk/openai-compatible", models: { x: { id: "y" } } },
       },
     });
     const messages = warnedMessages(logger);
@@ -509,5 +509,105 @@ describe("Vibe models mapping", () => {
     expect(warnedMessages(logger)).toEqual([
       expect.stringContaining('"team.toml" (providers). They still apply below'),
     ]);
+  });
+
+  it("keeps models of different providers apart when an alias looks like the other's", async () => {
+    await writeConfig({
+      active_model: "openai/gpt-5",
+      providers: [
+        { name: "openrouter", api_base: API },
+        { name: "openai", api_base: API, api_style: "openai-responses" },
+      ],
+      models: [
+        { name: "openai/gpt-5", provider: "openrouter", temperature: 0.3 },
+        { name: "gpt-5", provider: "openai", thinking: "high" },
+      ],
+    });
+    const source = JSON.parse((await load()).toRulesyncModels().getFileContent());
+    const { models, active_model } = await generate({ source });
+
+    expect(active_model).toBe("openai/gpt-5");
+    expect(models).toEqual([
+      { name: "openai/gpt-5", provider: "openrouter", alias: "openai/gpt-5", temperature: 0.3 },
+      { name: "gpt-5", provider: "openai", alias: "gpt-5", thinking: "high" },
+    ]);
+  });
+
+  it("does not take over an alias another provider's model has", async () => {
+    await writeConfig({ models: [{ name: "openai/gpt-5", provider: "openrouter" }] });
+    const logger = createMockLogger();
+    const { models } = await generate({
+      source: { providers: { openai: { api: API, models: { "gpt-5": { id: "gpt-5" } } } } },
+      logger,
+    });
+
+    expect(models).toEqual([{ name: "openai/gpt-5", provider: "openrouter" }]);
+    expect(warnedMessages(logger).join()).toContain("for a model of another provider");
+  });
+
+  it("writes a built-in default also when the source replaces the mistral provider", async () => {
+    const config = await generate({
+      source: {
+        providers: { mistral: { api: API, npm: "@ai-sdk/openai-compatible" } },
+        default: { provider: "mistral", model: "mistral-large-4-0" },
+      },
+    });
+
+    expect(config).toEqual({
+      providers: [{ name: "mistral", api_base: API, api_style: "openai", backend: "generic" }],
+      active_model: "mistral-large-4-0",
+    });
+  });
+
+  it("writes no default for a mistral provider it skips", async () => {
+    const config = await generate({
+      source: {
+        providers: { mistral: { api: "https://${HOST}/v1" } },
+        default: { provider: "mistral", model: "mistral-large-4-0" },
+      },
+    });
+
+    expect(config).toEqual({});
+  });
+
+  it("round-trips models of the built-in mistral provider", async () => {
+    const source = {
+      providers: {
+        mistral: { npm: "@ai-sdk/mistral", models: { cod: { id: "devstral-latest" } } },
+      },
+      default: { provider: "mistral", model: "cod" },
+    };
+    const config = await generate({ source });
+    expect(config).toEqual({
+      models: [{ name: "devstral-latest", provider: "mistral", alias: "mistral/cod" }],
+      active_model: "mistral/cod",
+    });
+
+    await writeConfig(config);
+    expect(JSON.parse((await load()).toRulesyncModels().getFileContent())).toMatchObject(source);
+  });
+
+  it.each([
+    ["with credentials", "https://user:secret@p.example/v1"],
+    ["with a variable", "https://p.example/${KEY}/v1"],
+  ])("does not import the default of a mistral provider %s", async (_name, api_base) => {
+    await writeConfig({
+      active_model: "devstral-small",
+      providers: [{ name: "mistral", api_base }],
+    });
+    const logger = createMockLogger();
+    const imported = (await load(logger)).toRulesyncModels().getFileContent();
+
+    expect(imported).not.toContain("mistral");
+    expect(warnedMessages(logger).join()).toContain("`active_model`");
+    expect(warnedMessages(logger).join()).not.toContain("secret");
+  });
+
+  it("names the fields an update removes", async () => {
+    await writeConfig({ providers: [{ name: "p", api_base: API, api_key_env_var: "HAND_KEY" }] });
+    const logger = createMockLogger();
+    await generate({ source: { providers: { p: { api: API } } }, logger });
+
+    expect(warnedMessages(logger).join()).toContain('"p" (removing "api_key_env_var")');
   });
 });
