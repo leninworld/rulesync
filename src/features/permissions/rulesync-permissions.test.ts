@@ -14,6 +14,11 @@ import { PermissionsConfigSchema } from "../../types/permissions.js";
 import { permissionsProcessorToolTargetTuple } from "../../types/tool-target-tuples.js";
 import { ensureDir, writeFileContent } from "../../utils/file.js";
 import { fallbackLogger, type Logger } from "../../utils/logger.js";
+import {
+  mergeImportedJson,
+  withoutReadBackBlockKeys,
+  keepToolRestrictions,
+} from "./permissions-import-merge.js";
 import { PermissionsProcessor } from "./permissions-processor.js";
 import {
   PERMISSION_OVERRIDE_KEY_ALIASES,
@@ -1096,9 +1101,9 @@ describe("PermissionsConfigSchema tool keys", () => {
   });
 });
 
-describe("RulesyncPermissions.mergeImportedJson", () => {
+describe("mergeImportedJson", () => {
   it("replaces qoder's own block on a qoder import", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: { qoder: { autoMode: { enabled: true }, outputStyle: "terse" } },
       imported: { qoder: { outputStyle: "verbose" } },
       toolTarget: "qoder",
@@ -1117,7 +1122,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
         permission: { bash: { "rm *": "deny" } },
       },
     };
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing,
       imported: {
         permission: { bash: { "git *": "allow" } },
@@ -1144,7 +1149,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
       permission: { bash: { "rm *": "deny" } },
       qoder: { permission: { bash: { "rm *": "allow" } } },
     };
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing,
       imported: {
         permission: { bash: { "rm *": "allow", "git *": "allow" }, read: { ".env": "deny" } },
@@ -1166,7 +1171,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
       permission: { bash: { "rm *": "deny" } },
       qoder: { permission: { bash: { "rm *": "allow" } } },
     };
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing,
       imported: { permission: { bash: { "rm *": "allow" } } },
       toolTarget: "qodercn",
@@ -1178,7 +1183,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   });
 
   it("does not create the shared qoder block on a qodercn import", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {},
       imported: { qoder: { outputStyle: "terse" } },
       toolTarget: "qodercn",
@@ -1188,7 +1193,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   });
 
   it("keeps the shared qoder block when a qodercn import produces none", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: { qoder: { autoMode: { enabled: true } } },
       imported: { permission: { bash: { "git *": "allow" } } },
       toolTarget: "qodercn",
@@ -1198,7 +1203,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   });
 
   it("keeps the shared rovodev block on a rovo import", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: { rovodev: { permission: { bash: { "rm *": "deny" } } } },
       imported: { permission: { bash: { "git *": "allow" }, read: { "*": "deny" } } },
       toolTarget: "rovo",
@@ -1211,7 +1216,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   });
 
   it("replaces imported categories wholesale and keeps the others", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {
         permission: {
           bash: { "git *": "allow", "*": "ask" },
@@ -1233,7 +1238,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   });
 
   it("does not let an empty imported category replace an existing one", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: { permission: { read: { ".env": "deny" } } },
       imported: { permission: { read: {}, toString: {} } },
       toolTarget: "claudecode",
@@ -1243,7 +1248,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   });
 
   it("replaces the importing tool's own override block wholesale", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {
         $schema: "https://example.com/schema.json",
         claudecode: {
@@ -1268,7 +1273,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   });
 
   it("removes the importing tool's own override block when the import has none", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {
         permission: { read: { ".env": "deny" } },
         opencode: { permission: { external_directory: "deny" } },
@@ -1281,7 +1286,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   });
 
   it("resolves the importing tool's own block through the override key aliases", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {
         permission: {},
         kiro: { permission: { bash: { "*": "ask" } }, staleSetting: true },
@@ -1304,7 +1309,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   // the shared block, a tool-only allow would replace the deny every other tool
   // gets.
   it("sends a category the importing tool's own block scopes back into that block", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {
         permission: {
           bash: { "git *": "allow", "rm *": "deny", "*": "ask" },
@@ -1340,7 +1345,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   });
 
   it("keeps a scoped category beside the tool-only categories OpenCode's import routes into its block", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {
         permission: { bash: { "rm *": "deny" } },
         opencode: { permission: { bash: { "rm *": "allow" }, external_directory: "deny" } },
@@ -1360,7 +1365,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   });
 
   it("sends Hermes's scoped categories back into the hermes block", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {
         permission: { bash: { "rm *": "deny" } },
         hermes: { permission: { bash: { "rm *": "allow" } }, approvals: { mode: "manual" } },
@@ -1382,7 +1387,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   // imports for the other tools from Amp; the shared `*` rules the user or
   // another tool's import put there must still reach Amp.
   it("keeps the shared restrictions of a category the import writes into the tool's block", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {
         permission: { "*": { "curl *": "deny", "*": "allow" }, bash: { "rm *": "deny" } },
       },
@@ -1424,7 +1429,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
       importedJson: { permission: {}, opencode: { permission: { skill: { "*": "allow" } } } },
     },
   ])("leaves $name as the tool has it", ({ existing, importedJson }) => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing,
       imported: importedJson,
       toolTarget: "opencode",
@@ -1452,7 +1457,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
       },
     };
     const merge = (fullBlock: unknown) =>
-      RulesyncPermissions.mergeImportedJson({
+      mergeImportedJson({
         existing,
         imported: importedJson,
         toolTarget: "kilo",
@@ -1483,7 +1488,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
       foldedKeys: [],
     });
     const merge = (fullKey: string) =>
-      RulesyncPermissions.mergeImportedJson({
+      mergeImportedJson({
         existing,
         imported: { permission: importedPermission },
         toolTarget: "mimocode",
@@ -1501,7 +1506,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   });
 
   it("adds no shared restriction the key names, the import carries or the tool removed", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {
         permission: {
           "*": { "curl *": "deny", "wget *": "ask", "rm *": "deny", "ssh *": "ask", "*": "allow" },
@@ -1544,7 +1549,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
     },
   ])("$name", ({ existingBlock, importedValue, expected }) => {
     const shared = { bash: { "rm *": "deny" }, external_directory: { "*": "ask" } };
-    const document = RulesyncPermissions.withoutReadBackBlockKeys({
+    const document = withoutReadBackBlockKeys({
       document: {
         permission: shared,
         opencode: { permission: { external_directory: importedValue } },
@@ -1569,7 +1574,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   // must stay.
   it("keeps a restriction the tool has that the merged document would no longer give it", () => {
     const logger = createMockLogger();
-    const document = RulesyncPermissions.keepToolRestrictions({
+    const document = keepToolRestrictions({
       document: { permission: { "*": { "*": "allow" }, bash: { "*": "ask" } } },
       imported: {
         permission: {
@@ -1593,7 +1598,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   it("keeps a Rovo CLI bash deny after the default loosens without changing the shared block", () => {
     const logger = createMockLogger();
     const rovodev = { permission: { read: { "*": "allow" } } };
-    const document = RulesyncPermissions.keepToolRestrictions({
+    const document = keepToolRestrictions({
       document: { permission: { "*": { "*": "ask" }, bash: { "*": "allow" } }, rovodev },
       imported: {
         permission: { "*": { "*": "ask" }, bash: { "*": "deny" }, read: { "*": "deny" } },
@@ -1614,7 +1619,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
 
   it("keeps a Qoder CN deny the merged document loosens without changing the shared qoder block", () => {
     const qoder = { permission: { read: { "*": "allow" } } };
-    const document = RulesyncPermissions.keepToolRestrictions({
+    const document = keepToolRestrictions({
       document: { permission: { "*": { "*": "ask" }, bash: { "*": "allow" } }, qoder },
       imported: {
         permission: { "*": { "*": "ask" }, bash: { "rm *": "deny" }, read: { ".env": "deny" } },
@@ -1631,7 +1636,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   });
 
   it("puts a kept restriction into the block key of its category", () => {
-    const document = RulesyncPermissions.keepToolRestrictions({
+    const document = keepToolRestrictions({
       document: {
         permission: { bash: { "*": "ask" } },
         opencode: { permission: { bash: { "git *": "allow" } } },
@@ -1656,7 +1661,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
       amp: { permission: { "*": { "*": "allow" } } },
     };
     expect(
-      RulesyncPermissions.keepToolRestrictions({
+      keepToolRestrictions({
         document,
         imported: {
           permission: { "*": { "*": "ask", "**/.ssh/**": "deny" } },
@@ -1673,7 +1678,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
       permission: { "*": { "*": "allow", ".env": "deny" }, bash: { "*": "ask" } },
     };
     expect(
-      RulesyncPermissions.keepToolRestrictions({
+      keepToolRestrictions({
         document,
         imported: {
           permission: {
@@ -1701,7 +1706,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
     { name: "a bare deny", existing: "deny" },
   ])("keeps $name the document has where the import adds an ask", ({ existing: rules }) => {
     const logger = createMockLogger();
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: { permission: { external_directory: rules, bash: { "*": "ask" } } },
       imported: {
         permission: {
@@ -1735,7 +1740,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
     };
     // The `*` ask caps Amp's own allow and the `.ssh` deny is its reject.
     const addedRestrictions = { "*": { "*": "ask" as const, "**/.ssh/**": "deny" as const } };
-    const first = RulesyncPermissions.mergeImportedJson({
+    const first = mergeImportedJson({
       existing: { permission: { "*": { "curl *": "deny" }, bash: { "*": "ask" } } },
       imported: ampImport,
       toolTarget: "amp",
@@ -1749,7 +1754,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
       ...first,
       permission: { ...firstPermission, "*": { ...firstPermission["*"], "wget *": "deny" } },
     };
-    const second = RulesyncPermissions.mergeImportedJson({
+    const second = mergeImportedJson({
       existing: withWget,
       imported: ampImport,
       toolTarget: "amp",
@@ -1763,7 +1768,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   });
 
   it("finds the block key of a shared category through the tool's key names", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: { permission: { agent: { "*": "allow", "reviewer-*": "deny" } } },
       imported: {
         permission: { agent: { "*": "allow" } },
@@ -1781,7 +1786,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
 
   it("does not route categories through Vibe's sensitive_patterns block", () => {
     const vibe = { permission: { bash: { sensitive_patterns: ["rm"] } } };
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: { permission: { bash: { "rm *": "deny" } }, vibe },
       imported: { permission: { bash: { "git *": "allow" } }, vibe },
       toolTarget: "vibe",
@@ -1796,7 +1801,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   // canonical names, which must still find the block.
   it("sends OpenCode's agent and MCP categories back under the block's task and MCP keys", () => {
     const logger = createMockLogger();
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {
         permission: {
           agent: { "*": "deny" },
@@ -1829,7 +1834,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   // OpenCode V2 reads `subagent` as the same action as the `task` key the
   // shared `agent` is written as, so the import mixes the two.
   it("splits an OpenCode V2 category between the shared block and a block key it folds", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {
         permission: { agent: { explore: "deny" } },
         opencode: { permission: { subagent: { "*": "allow" } } },
@@ -1849,7 +1854,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   // `edit` beside the shared `edit` rules.
   it("returns a Claude Code write path rule read back as edit to claudecode.permission.write", () => {
     const logger = createMockLogger();
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {
         permission: { edit: { "**/.env": "deny", "*": "ask" } },
         claudecode: { permission: { write: { "docs/**": "allow" } } },
@@ -1889,7 +1894,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
     "returns an OpenCode $key bare action read back as $category to the block",
     ({ key, category, shared }) => {
       const logger = createMockLogger();
-      const merged = RulesyncPermissions.mergeImportedJson({
+      const merged = mergeImportedJson({
         existing: {
           permission: { [category]: shared },
           opencode: { permission: { [key]: "allow" } },
@@ -1930,7 +1935,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
         permission: { edit: sharedRules },
         claudecode: { permission: { write: blockRules } },
       };
-      const merged = RulesyncPermissions.mergeImportedJson({
+      const merged = mergeImportedJson({
         existing,
         imported: { permission: { edit: blockRules } },
         toolTarget: "claudecode",
@@ -1948,7 +1953,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   // `write`, so an absent category counts as the default, not as `allow`.
   it("keeps a Cursor edit block's rules out of an absent shared write category", () => {
     const logger = createMockLogger();
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {
         permission: { read: { "*": "allow" } },
         cursor: { permission: { edit: { "src/**": "allow" } } },
@@ -1972,7 +1977,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   // which would drop the shared `.env` deny every tool reads.
   it("keeps the shared read deny a Rovo Dev edit block would drop", () => {
     const logger = createMockLogger();
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {
         permission: { read: { "**/.env": "deny" } },
         rovodev: { permission: { edit: { "*": "allow" } } },
@@ -1993,7 +1998,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   // which comes back as the `mcp` category the shared block does not have.
   it("keeps an Antigravity MCP block rule out of a new shared mcp category", () => {
     const logger = createMockLogger();
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {
         permission: { bash: { "rm *": "deny" } },
         "antigravity-cli": { permission: { mcp__github__delete_repo: { "*": "allow" } } },
@@ -2018,7 +2023,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   // rule for: a new allow is the shared rule the user added in the tool.
   it("lifts a new allow into the shared block for a tool without a block", () => {
     const logger = createMockLogger();
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: { permission: { read: { "**/.env": "deny" } } },
       imported: { permission: { read: { "**/.env": "deny" }, write: { "src/**": "allow" } } },
       toolTarget: "cursor",
@@ -2033,7 +2038,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
 
   // A stricter import is not the tool's own value: the shared rule follows it.
   it("lets a tightening import replace the shared category while the tool has a block", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {
         permission: { bash: { "*": "ask" } },
         cursor: { permission: { read: { "*": "allow" } } },
@@ -2055,7 +2060,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
       permissions: [{ tool: "Read", action: "reject", matches: { path: "*/.env" } }],
       permission: { Read: { "*": "allow" } },
     };
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: { permission: { Read: { "*": "allow", "**/.env": "deny" } }, amp },
       imported: { permission: {} },
       toolTarget: "amp",
@@ -2076,7 +2081,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
       };
       // Claude Code writes the `write` path rule as `Edit(.env)`.
       const readBack = { edit: { "*": "ask", ".env": "deny" }, webfetch: { "*": "deny" } };
-      const merged = RulesyncPermissions.mergeImportedJson({
+      const merged = mergeImportedJson({
         existing,
         imported: { permission: readBack },
         toolTarget: "claudecode",
@@ -2092,7 +2097,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
     // Cursor cannot write `*: ask`: what it lost is no change of the user's.
     it("keeps a shared category the tool's format could not carry", () => {
       const logger = createMockLogger();
-      const merged = RulesyncPermissions.mergeImportedJson({
+      const merged = mergeImportedJson({
         existing: {
           permission: { bash: { "*": "ask", "rm *": "deny" } },
           cursor: { permission: { webfetch: { "*": "deny" } } },
@@ -2123,7 +2128,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
     // block, and the looser one keeps the tool's value in its block.
     it("splits a tool's changes between the shared block and its own block", () => {
       const logger = createMockLogger();
-      const merged = RulesyncPermissions.mergeImportedJson({
+      const merged = mergeImportedJson({
         existing: {
           permission: { bash: { "*": "ask", "rm *": "deny" } },
           cursor: { permission: { webfetch: { "*": "deny" } } },
@@ -2161,7 +2166,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
       const logger = createMockLogger();
 
       expect(() =>
-        RulesyncPermissions.mergeImportedJson({
+        mergeImportedJson({
           existing: { permission: { bash: { "rm *": "deny" } }, copilotcli: { sandbox: {} } },
           imported: { permission: { bash: { "*": "allow" } } },
           toolTarget: "copilotcli",
@@ -2180,7 +2185,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
     it("shares a looser change beside a block key the import created itself", () => {
       const logger = createMockLogger();
       const opencode = { permission: { skill: { "*": "allow" } } };
-      const merged = RulesyncPermissions.mergeImportedJson({
+      const merged = mergeImportedJson({
         existing: { permission: { bash: { "rm *": "deny" } }, opencode },
         imported: { permission: { bash: { "rm *": "deny", "git *": "allow" } }, opencode },
         toolTarget: "opencode",
@@ -2203,7 +2208,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   });
 
   it("adds no empty shared category when every folded rule was the block's", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: { claudecode: { permission: { write: { "docs/**": "allow" } } } },
       imported: { permission: { edit: { "docs/**": "allow" } } },
       toolTarget: "claudecode",
@@ -2217,7 +2222,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   });
 
   it("returns a Kiro edit rule read back as write to kiro.permission.edit", () => {
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {
         permission: { write: { "**/.env": "deny" } },
         kiro: { permission: { edit: { "docs/**": "allow" } } },
@@ -2237,7 +2242,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
   // under some other name, so a looser shared category may be its rules.
   it("keeps a shared category an import would loosen while the tool has a block", () => {
     const logger = createMockLogger();
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: {
         permission: { edit: { "*": "ask" } },
         copilot: { permission: { write: { "docs/**": "allow" } } },
@@ -2258,7 +2263,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
 
   it("warns when an import loosens a shared deny every tool reads", () => {
     const logger = createMockLogger();
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing: { permission: { bash: { "rm *": "deny", "*": "ask" } } },
       imported: { permission: { bash: { "*": "ask", "git *": "allow" } } },
       toolTarget: "codexcli",
@@ -2277,7 +2282,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
 
   it("does not warn when an import keeps every shared restriction", () => {
     const logger = createMockLogger();
-    RulesyncPermissions.mergeImportedJson({
+    mergeImportedJson({
       existing: { permission: { bash: { "rm *": "deny", "git *": "allow" } } },
       imported: { permission: { bash: { "rm*": "deny", "git *": "allow", "npm *": "allow" } } },
       toolTarget: "codexcli",
@@ -2296,7 +2301,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
       permission: { edit_file: { "*": "allow", "**/.env": "deny" } },
       amp: { permission: { edit_file: { "*": "allow" } } },
     };
-    const once = RulesyncPermissions.mergeImportedJson({
+    const once = mergeImportedJson({
       existing: {},
       imported: firstImport,
       toolTarget: "amp",
@@ -2305,7 +2310,7 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
       ...firstImport,
       permission: { edit_file: { "*": "allow", "**/.env": "deny", "**/*.pem": "deny" } },
     };
-    const twice = RulesyncPermissions.mergeImportedJson({
+    const twice = mergeImportedJson({
       existing: once,
       imported: changed,
       toolTarget: "amp",
@@ -2320,12 +2325,12 @@ describe("RulesyncPermissions.mergeImportedJson", () => {
       permission: { bash: { "git *": "allow" } },
       claudecode: { permissions: { defaultMode: "plan" } },
     };
-    const once = RulesyncPermissions.mergeImportedJson({
+    const once = mergeImportedJson({
       existing: { permission: { read: { ".env": "deny" } } },
       imported: importedDocument,
       toolTarget: "claudecode",
     });
-    const twice = RulesyncPermissions.mergeImportedJson({
+    const twice = mergeImportedJson({
       existing: once,
       imported: importedDocument,
       toolTarget: "claudecode",
