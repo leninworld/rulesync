@@ -131,7 +131,8 @@ describe.concurrent("OpencodeHooks generated plugin at runtime (real Bun)", () =
           // The 10 s deadline comes as soon as the probe hangs. Only it ends the probe, so a command
           // that asks for no such timer did not wait for one.
           "const realSetTimeout = globalThis.setTimeout; let delays = [];",
-          "const probed = () => (require('node:fs').statSync(directory + '/probes.txt', { throwIfNoEntry: false })?.size ?? 0) > 0;",
+          // Not just there: the host creates the file before it writes the line.
+          "const probed = () => require('node:fs').statSync(directory + '/probes.txt', { throwIfNoEntry: false })?.size > 0;",
           "globalThis.setTimeout = (fn, ms, ...args) => {",
           "  delays.push(ms);",
           "  if (ms !== 10000) return realSetTimeout(fn, ms, ...args);",
