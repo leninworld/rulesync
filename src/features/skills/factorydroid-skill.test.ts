@@ -738,7 +738,7 @@ Global body content`;
     });
 
     it("should disown a hand-authored review-guidelines directory too", async () => {
-      // Factory's documented example has no frontmatter, so shape cannot tell a
+      // A file may have no frontmatter either way, so shape cannot tell a
       // hand-authored file from a generated one. The path decides instead, and
       // `import --features checks` is what reads this one.
       await writeSkillFile(
@@ -771,6 +771,14 @@ Global body content`;
   });
 
   describe("getDirWriteBlockReason", () => {
+    const isSecurityDirOwned = (): Promise<boolean> =>
+      FactorydroidSkill.isDirOwned({
+        outputRoot: testDir,
+        relativeDirPath: join(".factory", "skills"),
+        dirName: "security-review-guidelines",
+        inputRoots: ["."],
+        global: false,
+      });
     const reasonFor = (dirName: string, global = false): Promise<string | null> =>
       FactorydroidSkill.getDirWriteBlockReason({
         outputRoot: testDir,
@@ -784,6 +792,13 @@ Global body content`;
       // The checks feature owns that directory, and `isDirOwned` keeps the
       // skills feature from deleting it again.
       expect(await reasonFor("review-guidelines")).toContain("checks");
+    });
+
+    it("should refuse the security review's guidelines skill too", async () => {
+      expect(await reasonFor("security-review-guidelines")).toContain(
+        ".factory/skills/security-review-guidelines",
+      );
+      expect(await isSecurityDirOwned()).toBe(false);
     });
 
     it("should refuse a spelling that differs only in case", async () => {
