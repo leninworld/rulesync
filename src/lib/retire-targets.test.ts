@@ -80,6 +80,67 @@ describe("generate with retireTargets", () => {
     expect(await fileExists(join(testDir, "CLAUDE.md"))).toBe(true);
   });
 
+  it("keeps the rules of a retired Antigravity plugin in the Agent Plugins format, which never had any", async () => {
+    const pluginRoot = join(testDir, "plugin");
+    const rule = join(pluginRoot, "rules", "own.md");
+    const servers = join(pluginRoot, "mcp.json");
+    await writeFileContent(rule, "mine");
+    await writeFileContent(servers, "{}");
+    await writeFileContent(
+      join(pluginRoot, "plugin.json"),
+      '{"$schema":"https://agent-plugins.org/schemas/1.1.0/plugin.schema.json","name":"plugin"}',
+    );
+
+    await generate({
+      config: createConfig({
+        outputRoots: [pluginRoot],
+        targets: ["cursor"],
+        features: ["rules", "mcp"],
+        retireTargets: ["antigravity-plugin"],
+      }),
+      logger: createMockLogger(),
+    });
+
+    expect(await fileExists(rule)).toBe(true);
+    expect(await fileExists(servers)).toBe(false);
+  });
+
+  it.each([
+    ["a 1.0.0 manifest", "1.0.0", false],
+    ["a 1.1.0 manifest below a native one", "1.1.0", true],
+  ])(
+    "leaves the mcp.json beside %s when it retires antigravity-plugin",
+    async (_name, version, hasNative) => {
+      const pluginRoot = join(testDir, "plugin");
+      const others = join(pluginRoot, "mcp.json");
+      const native = [join(pluginRoot, "mcp_config.json"), join(pluginRoot, "rules", "own.md")];
+      for (const path of [others, ...native]) await writeFileContent(path, "{}");
+      await writeFileContent(
+        join(pluginRoot, "plugin.json"),
+        `{"$schema":"https://agent-plugins.org/schemas/${version}/plugin.schema.json","name":"plugin"}`,
+      );
+      if (hasNative) {
+        await writeFileContent(
+          join(pluginRoot, ".antigravity-plugin", "plugin.json"),
+          '{"name":"plugin"}',
+        );
+      }
+
+      await generate({
+        config: createConfig({
+          outputRoots: [pluginRoot],
+          targets: ["cursor"],
+          features: ["rules", "mcp"],
+          retireTargets: ["antigravity-plugin"],
+        }),
+        logger: createMockLogger(),
+      });
+
+      expect(await fileExists(others)).toBe(true);
+      for (const path of native) expect(await fileExists(path)).toBe(false);
+    },
+  );
+
   it("removes only the fenced block of a retired root file under preserveUnmanagedRuleContent", async () => {
     const agentsMd = join(testDir, "AGENTS.md");
     const fencedOnly = join(testDir, "CLAUDE.md");

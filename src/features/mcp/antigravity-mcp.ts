@@ -56,7 +56,7 @@ const MILLISECONDS_PER_SECOND = 1000;
  * not become `0`. A negative value disables the timeout upstream, so it is
  * written as `-1`. An authored native `timeoutSeconds` wins over `timeout`.
  */
-function convertTimeoutToAntigravity({
+export function convertTimeoutToAntigravity({
   serverName,
   config,
   logger,
@@ -138,7 +138,7 @@ function toAntigravityMcpServers(servers: unknown, logger?: Logger): Record<stri
  * `url`, and `timeoutSeconds` becomes the canonical `timeout` in milliseconds
  * (a negative value, which disables the timeout upstream, stays `-1`).
  */
-function toCanonicalMcpServers(servers: unknown): Record<string, unknown> {
+export function toCanonicalMcpServers(servers: unknown): Record<string, unknown> {
   const renamed = renameServerField(servers, "serverUrl", "url");
   return Object.fromEntries(
     Object.entries(renamed).map(([name, config]) => {
@@ -163,7 +163,7 @@ function toCanonicalMcpServers(servers: unknown): Record<string, unknown> {
  * instead of a `TypeError` on `mcpServers` access or an array being spread
  * into the rewritten config.
  */
-function parseAntigravityMcpConfig(fileContent: string): Record<string, unknown> {
+export function parseAntigravityMcpConfig(fileContent: string): Record<string, unknown> {
   const parsed = parseJsonc(fileContent);
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error(

@@ -1,19 +1,25 @@
 /**
  * The `$schema` URLs of the Agent Plugins (Open Plugin Spec) documents, built
- * from one version-to-URL scheme so the `plugin.json` and `mcp.json` URLs of a
- * version cannot drift apart.
+ * from one version-to-URL scheme so the `plugin.json`, `mcp.json` and
+ * `hooks.json` URLs of a version cannot drift apart.
  *
  * @see https://github.com/agentplugins/agent-plugins-spec
  */
 
-/** The kinds of Agent Plugins documents Rulesync writes a `$schema` on. */
-export type AgentPluginsSchemaKind = "plugin" | "mcp";
+/**
+ * The kinds of Agent Plugins documents Rulesync writes a `$schema` on.
+ * `hooks` exists from 1.1.0 on.
+ */
+export type AgentPluginsSchemaKind = "plugin" | "mcp" | "hooks";
 
-/** The Agent Plugins version Rulesync writes (the published 1.0.0). */
+/** The Agent Plugins version Rulesync writes unless a target opts into another. */
 const DEFAULT_AGENT_PLUGINS_VERSION = "1.0.0";
 
+/** The version that adds the portable `hooks.json`. */
+export const AGENT_PLUGINS_1_1_0 = "1.1.0";
+
 const AGENT_PLUGINS_SCHEMA_URL_PATTERN =
-  /^https:\/\/agent-plugins\.org\/schemas\/([^/]+)\/(plugin|mcp)\.schema\.json$/;
+  /^https:\/\/agent-plugins\.org\/schemas\/([^/]+)\/(plugin|mcp|hooks)\.schema\.json$/;
 
 /** The canonical `$schema` URL of an Agent Plugins document of `version`. */
 export function agentPluginsSchemaUrl({

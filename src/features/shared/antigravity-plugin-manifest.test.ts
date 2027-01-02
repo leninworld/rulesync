@@ -34,6 +34,29 @@ describe("ensureAntigravityPluginManifests", () => {
     }
   });
 
+  it("writes an Agent Plugins 1.1.0 manifest in the agent-plugins format", async () => {
+    const { testDir, cleanup } = await setupTestDirectory();
+    try {
+      const pluginRoot = join(testDir, "review_tools");
+      await ensureDir(pluginRoot);
+
+      const result = await ensureAntigravityPluginManifests({
+        outputRoots: [pluginRoot],
+        format: "agent-plugins",
+        dryRun: false,
+        logger: createMockLogger(),
+      });
+
+      expect(result.paths).toEqual(["plugin.json"]);
+      expect(JSON.parse(await readFileContent(join(pluginRoot, "plugin.json")))).toEqual({
+        $schema: "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+        name: "review-tools",
+      });
+    } finally {
+      await cleanup();
+    }
+  });
+
   it("leaves an existing manifest untouched", async () => {
     const { testDir, cleanup } = await setupTestDirectory();
     try {

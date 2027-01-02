@@ -11,6 +11,10 @@ import { ModelsProcessor } from "../features/models/models-processor.js";
 import { PermissionsProcessor } from "../features/permissions/permissions-processor.js";
 import { RulesProcessor } from "../features/rules/rules-processor.js";
 import { toolRuleFactories } from "../features/rules/tool-rule-factories.js";
+import {
+  type AntigravityPluginFormat,
+  detectWrittenAntigravityPluginFormat,
+} from "../features/shared/antigravity-plugin-format.js";
 import { PreservedSkillNames } from "../features/skills/preserved-skill-names.js";
 import { SkillsProcessor } from "../features/skills/skills-processor.js";
 import { SubagentsProcessor } from "../features/subagents/subagents-processor.js";
@@ -39,6 +43,8 @@ type ProcessorParams = {
   global: false;
   dryRun: boolean;
   logger: Logger;
+  /** Set for `antigravity-plugin` only. */
+  antigravityPluginFormat?: AntigravityPluginFormat;
 };
 
 type RetirementSpec =
@@ -269,7 +275,7 @@ function canRetire({
  * The sweeps are deferred into the run's own plan, so a path that a still
  * configured target writes in this run is claimed and survives.
  */
-export function scheduleRetiredTargetSweeps({
+export async function scheduleRetiredTargetSweeps({
   config,
   logger,
   sweepPlan,
@@ -279,7 +285,7 @@ export function scheduleRetiredTargetSweeps({
   logger: Logger;
   sweepPlan: OrphanSweepPlan;
   sourceLoadFailed: boolean;
-}): void {
+}): Promise<void> {
   if (!canRetire({ config, logger, sourceLoadFailed })) return;
 
   for (const toolTarget of config.getRetireTargets()) {
@@ -296,6 +302,17 @@ export function scheduleRetiredTargetSweeps({
       if (!spec.supportedTargets(config).includes(toolTarget)) continue;
 
       for (const outputRoot of outputRoots) {
+        const antigravityPluginFormat =
+          toolTarget === "antigravity-plugin"
+            ? await detectWrittenAntigravityPluginFormat(outputRoot)
+            : undefined;
+        // That format has no rules and subagents, so such files are the user's.
+        if (
+          antigravityPluginFormat === "agent-plugins" &&
+          (feature === "rules" || feature === "subagents")
+        ) {
+          continue;
+        }
         const params: ProcessorParams = {
           outputRoot,
           inputRoots: config.getInputRoots(),
@@ -303,6 +320,7 @@ export function scheduleRetiredTargetSweeps({
           global: false,
           dryRun: config.isPreviewMode(),
           logger,
+          antigravityPluginFormat,
         };
         // Reported under the feature like any other sweep, so a `--json` plan
         // lists what retirement deletes.

@@ -76,8 +76,18 @@ export abstract class ToolMcp extends ToolFile {
     outputRoot?: string;
     global?: boolean;
     rulesyncMcp: RulesyncMcp;
+    /** The instance just built, for a class whose extra files derive from it. */
+    toolMcp?: ToolMcp;
     logger?: Logger;
   }): Promise<ToolFile[]> {
+    return [];
+  }
+
+  /**
+   * Extra files the deletion sweep may remove. Separate from
+   * {@link getAuxiliaryFiles}, which can name a shared, user-owned file.
+   */
+  static getDeletableAuxiliaryFiles(_params: { outputRoot: string }): ToolFile[] {
     return [];
   }
 
