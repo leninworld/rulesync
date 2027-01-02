@@ -590,6 +590,66 @@ describe("import destination", () => {
     },
   );
 
+  it.each([
+    { tool: "cursor", file: ".cursor/mcp.json", key: "mcpServers" },
+    { tool: "copilotcli", file: ".github/mcp.json", key: "mcpServers" },
+    { tool: "copilot", file: ".vscode/mcp.json", key: "servers" },
+    { tool: "qwencode", file: ".qwen/settings.json", key: "mcpServers" },
+    { tool: "roo", file: ".roo/mcp.json", key: "mcpServers" },
+    { tool: "zoocode", file: ".roo/mcp.json", key: "mcpServers" },
+  ] as const)(
+    "refuses a string as an MCP server of $tool in $file on convert and import",
+    async ({ tool, file, key }) => {
+      const existing = JSON.stringify({ mcpServers: { kept: { command: "k" } } });
+      await writeFileContent(join(projectDir, RULESYNC_MCP_RELATIVE_FILE_PATH), existing);
+      await writeFileContent(
+        join(projectDir, file),
+        // The other key is there too, because some readers know both.
+        JSON.stringify({ mcpServers: {}, [key]: { ok: { command: "x" }, s: "cmd" } }),
+      );
+      const config = await ConfigResolver.resolve({ targets: [tool], features: ["mcp"] });
+      const logger = createMockLogger();
+
+      const converted = await convertFromTool({
+        config,
+        fromTool: tool,
+        toTools: ["claudecode"],
+        logger,
+      });
+      const imported = await importFromTool({ config, tool, logger });
+
+      for (const result of [converted, imported]) {
+        expect(result.mcpCount).toBe(0);
+        expect(result.loadFailures).toEqual([
+          { reason: expect.stringContaining('Expected MCP server "s"'), features: ["mcp"] },
+        ]);
+      }
+      expect(await fileExists(join(projectDir, ".mcp.json"))).toBe(false);
+      expect(await readFileContent(join(projectDir, RULESYNC_MCP_RELATIVE_FILE_PATH))).toBe(
+        existing,
+      );
+    },
+  );
+
+  it("reads the command line Xum writes for a stdio server", async () => {
+    await writeFileContent(
+      join(projectDir, ".xum", "mcp.jsonc"),
+      JSON.stringify({ servers: { fs: "npx -y pkg" } }),
+    );
+    const config = await ConfigResolver.resolve({ targets: ["xum"], features: ["mcp"] });
+    const logger = createMockLogger();
+
+    const imported = await importFromTool({ config, tool: "xum", logger });
+    await convertFromTool({ config, fromTool: "xum", toTools: ["claudecode"], logger });
+
+    expect(imported.loadFailures).toBeUndefined();
+    for (const file of [RULESYNC_MCP_RELATIVE_FILE_PATH, ".mcp.json"]) {
+      expect(JSON.parse(await readFileContent(join(projectDir, file)))).toMatchObject({
+        mcpServers: { fs: { command: "npx", args: ["-y", "pkg"] } },
+      });
+    }
+  });
+
   it.each(['{"mcpServers":{"s":null}}', '{"mcpServers":{"s":[]}}', '{"mcpServers":{"s":"cmd"}}'])(
     "names the file and server when an MCP server is %s and converts the skills",
     async (content) => {
@@ -621,6 +681,33 @@ describe("import destination", () => {
       ).toContain("A valid skill body.");
     },
   );
+
+  it("imports no flat Kimi Code skill in place of an undecided directory of its name", async () => {
+    await ensureDir(join(projectDir, ".rulesync"));
+    await symlink(
+      join(projectDir, "missing"),
+      join(projectDir, ".rulesync", "commands"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    const source = join(projectDir, RULESYNC_SKILLS_RELATIVE_DIR_PATH, "bar", "SKILL.md");
+    const existing = "---\nname: bar\ndescription: d\n---\nExisting.\n";
+    await writeFileContent(source, existing);
+    const skillsDir = join(projectDir, ".kimi-code", "skills");
+    await writeFileContent(
+      join(skillsDir, "foo", "SKILL.md"),
+      "---\nname: bar\ndescription: d\n---\nDirectory.\n",
+    );
+    await writeFileContent(
+      join(skillsDir, "bar.md"),
+      "---\nname: bar\ndescription: d\n---\nFlat.\n",
+    );
+    const config = await ConfigResolver.resolve({ targets: ["kimi-code"], features: ["skills"] });
+
+    const result = await importFromTool({ config, tool: "kimi-code", logger: createMockLogger() });
+
+    expect(result.loadFailures).toHaveLength(1);
+    expect(await readFileContent(source)).toBe(existing);
+  });
 
   it.each(["import", "convert"] as const)(
     "goes on with the other features of an %s when commands/ is a broken link",

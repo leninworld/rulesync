@@ -217,9 +217,13 @@ const collectCommittedOutputGlobs = (): string[] => {
       const paths = getProjectPaths(factory) as {
         relativeDirPath?: string;
         relativeFilePath?: string;
+        additionalFiles?: ReadonlyArray<{ relativeDirPath: string; relativeFilePath: string }>;
       };
       if (!paths.relativeFilePath) continue;
       globs.push(fileToGlob(paths.relativeDirPath, paths.relativeFilePath));
+      for (const file of paths.additionalFiles ?? []) {
+        globs.push(fileToGlob(file.relativeDirPath, file.relativeFilePath));
+      }
     }
   }
   return globs;

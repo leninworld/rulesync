@@ -731,6 +731,9 @@ describe("committedOutput check outputs", () => {
     expect(dirIndex).toBeGreaterThanOrEqual(0);
     // Last match wins, so both negations must follow the widened entry.
     expect(entries.indexOf("!**/.factory/skills/review-guidelines/")).toBeGreaterThan(dirIndex);
+    expect(
+      entries.indexOf("!**/.factory/skills/security-review-guidelines/SKILL.md"),
+    ).toBeGreaterThan(dirIndex);
     expect(entries.indexOf("!**/.factory/skills/review-guidelines/SKILL.md")).toBeGreaterThan(
       dirIndex,
     );

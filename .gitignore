@@ -418,6 +418,8 @@ rulesync.local.jsonc
 **/.factory/skills/**
 !**/.factory/skills/review-guidelines/
 !**/.factory/skills/review-guidelines/SKILL.md
+!**/.factory/skills/security-review-guidelines/
+!**/.factory/skills/security-review-guidelines/SKILL.md
 **/.goose/skills/
 **/.hermes/skills/
 **/.grok/skills/

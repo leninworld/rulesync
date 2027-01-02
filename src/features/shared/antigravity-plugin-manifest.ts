@@ -13,6 +13,12 @@ import { warnOnceWithFallback } from "../../utils/logger.js";
 import type { FeatureGenerateResult } from "../../utils/result.js";
 import { isRecord } from "../../utils/type-guards.js";
 import {
+  type AgentPluginsManifestDialect,
+  ensureAgentPluginsManifests,
+} from "./agent-plugins-manifest.js";
+import { AGENT_PLUGINS_1_1_0 } from "./agent-plugins-schemas.js";
+import type { AntigravityPluginFormat } from "./antigravity-plugin-format.js";
+import {
   createPluginNameCollisionTracker,
   toKebabCasePluginName,
   toPluginManifestResult,
@@ -32,6 +38,19 @@ const ANTIGRAVITY_PLUGIN_NAME_PATTERN = /^[a-zA-Z0-9-_]+$/;
 const ANTIGRAVITY_PLUGIN_STRICT_NAME_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /**
+ * How Antigravity reads the manifest of a portable plugin, as Rulesync writes
+ * one: 1.1.0 only, since 1.0.0 has no hooks.
+ *
+ * @see https://antigravity.google/docs/build-plugins
+ */
+const ANTIGRAVITY_PORTABLE_MANIFEST_DIALECT: AgentPluginsManifestDialect = {
+  tool: "Antigravity",
+  supportedVersions: new Set([AGENT_PLUGINS_1_1_0]),
+  createdVersion: AGENT_PLUGINS_1_1_0,
+  missingSchemaConsequence: "Antigravity loads the plugin in its native format",
+};
+
+/**
  * Create the `plugin.json` manifest Antigravity requires before it treats a
  * directory as a plugin, so a tree generated from scratch actually loads.
  *
@@ -43,16 +62,29 @@ const ANTIGRAVITY_PLUGIN_STRICT_NAME_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
  * read only to report a collision with another output root's name. A
  * manifest kept in one of the manifest folders counts as present too, so no
  * root stub is written next to it.
+ *
+ * In the `agent-plugins` format the manifest is an Agent Plugins 1.1.0 one.
  */
 export async function ensureAntigravityPluginManifests({
   outputRoots,
+  format = "native",
   dryRun,
   logger,
 }: {
   outputRoots: readonly string[];
+  format?: AntigravityPluginFormat;
   dryRun: boolean;
   logger: Logger;
 }): Promise<FeatureGenerateResult> {
+  if (format === "agent-plugins") {
+    return ensureAgentPluginsManifests({
+      outputRoots,
+      dryRun,
+      logger,
+      dialect: ANTIGRAVITY_PORTABLE_MANIFEST_DIALECT,
+    });
+  }
+
   const paths: string[] = [];
   const refusedPaths: string[] = [];
   const noteName = createPluginNameCollisionTracker({ logger, toolName: "Antigravity" });

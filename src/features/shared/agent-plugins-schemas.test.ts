@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  AGENT_PLUGINS_1_1_0,
   AGENT_PLUGINS_MCP_SCHEMA_URL,
   AGENT_PLUGINS_PLUGIN_SCHEMA_URL,
   agentPluginsSchemaUrl,
@@ -18,6 +19,14 @@ describe("agent-plugins-schemas", () => {
     expect(agentPluginsSchemaUrl({ version: "1.1.0", kind: "mcp" })).toBe(
       "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
     );
+  });
+
+  it("builds and parses the 1.1.0 hooks URL", () => {
+    const schema = agentPluginsSchemaUrl({ version: AGENT_PLUGINS_1_1_0, kind: "hooks" });
+
+    expect(schema).toBe("https://agent-plugins.org/schemas/1.1.0/hooks.schema.json");
+    expect(parseAgentPluginsSchemaVersion({ schema, kind: "hooks" })).toBe("1.1.0");
+    expect(parseAgentPluginsSchemaVersion({ schema, kind: "mcp" })).toBeUndefined();
   });
 
   it("parses the version of a canonical URL of the requested kind only", () => {

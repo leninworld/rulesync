@@ -1282,6 +1282,9 @@ export const SHARED_LIST_OWNERSHIP: Readonly<
  */
 const CLAUDE_SETTINGS_FILE_SHAPE = {
   format: "json",
+  // The ignore and permissions writers refuse such a file too, so which
+  // features are on does not decide whether the user's file is replaced.
+  invalidRootPolicy: "error",
   ensuredKeys: { $schema: CLAUDECODE_SETTINGS_SCHEMA_URL },
 } as const satisfies Omit<SharedConfigFileDeclaration, "features">;
 
@@ -2022,9 +2025,11 @@ export const SHARED_CONFIG_OWNERSHIP: Readonly<Record<string, SharedConfigFileDe
     },
   },
   // Mistral Vibe config: mcp
-  // owns `mcp_servers`; permissions owns `tools`/`enabled_tools`/`disabled_tools`/`enable_subagents`/`outside_workdir`.
+  // owns `mcp_servers`; permissions owns `tools`/`enabled_tools`/`disabled_tools`/`enable_subagents`/`outside_workdir`;
+  // models owns `providers`/`models`/`active_model`.
   // `tools` is recomputed from the existing file (unmanaged tool entries and
-  // sensitive-pattern overrides preserved) before being applied.
+  // sensitive-pattern overrides preserved) before being applied, and so are
+  // `providers` and `models` (entries the source does not declare preserved).
   [VIBE_CONFIG_SHARED_FILE_KEY]: {
     format: "toml",
     features: {
@@ -2039,6 +2044,7 @@ export const SHARED_CONFIG_OWNERSHIP: Readonly<Record<string, SharedConfigFileDe
           "outside_workdir",
         ],
       },
+      models: { kind: "replace-owned-keys", ownedKeys: ["providers", "models", "active_model"] },
     },
   },
   [KIMI_CODE_CONFIG_SHARED_FILE_KEY]: KIMI_CODE_CONFIG_DECLARATION,
@@ -2525,6 +2531,12 @@ export const isReadRuleEntry = (entry: string, readToolName: string = READ_TOOL_
 export const normalizeReadEntry = (entry: string, readToolName: string = READ_TOOL_NAME): string =>
   entry === `${readToolName}(*)` ? readToolName : entry;
 
+/** The normalized form (see {@link normalizeReadEntry}) of every entry. */
+export const normalizedReadEntrySet = (
+  entries: Iterable<string>,
+  readToolName: string = READ_TOOL_NAME,
+): Set<string> => new Set([...entries].map((entry) => normalizeReadEntry(entry, readToolName)));
+
 /** The most overridden ignore deny entries {@link formatOverriddenReadDenies} names. */
 const MAX_OVERRIDDEN_READ_DENIES_NAMED = 5;
 
@@ -2559,15 +2571,9 @@ export const findOverriddenReadDenies = (params: {
     permissionsReadAskEntries,
     permissionsReadDenyEntries,
   } = params;
-  const normalizedEntries = new Set(
-    [...permissionsReadEntries].map((entry) => normalizeReadEntry(entry, readToolName)),
-  );
-  const normalizedAsks = new Set(
-    [...(permissionsReadAskEntries ?? [])].map((entry) => normalizeReadEntry(entry, readToolName)),
-  );
-  const normalizedDenies = new Set(
-    [...permissionsReadDenyEntries].map((entry) => normalizeReadEntry(entry, readToolName)),
-  );
+  const normalizedEntries = normalizedReadEntrySet(permissionsReadEntries, readToolName);
+  const normalizedAsks = normalizedReadEntrySet(permissionsReadAskEntries ?? [], readToolName);
+  const normalizedDenies = normalizedReadEntrySet(permissionsReadDenyEntries, readToolName);
   return uniq(
     readDenies.filter((entry) => {
       const normalized = normalizeReadEntry(entry, readToolName);
@@ -2619,9 +2625,10 @@ const withPermissions = (
 // Non-`Read` deny entries belong to the permissions feature and are preserved;
 // `Read(...)` denies are replaced wholesale since the ignore source owns them.
 // When a same-run `permissions` step also writes this file, ignore leaves out
-// entries permissions allows (keeping `deny` and `ask` denies until permissions
-// runs so an interrupted run stays fail-closed, while not re-adding an `ask`
-// deny once `ask` is already on disk) and preserves permissions' own denies so
+// entries permissions allows (keeping `deny` and `ask` denies, and the denies of
+// allowed patterns that are on disk, until permissions runs so an interrupted
+// run stays fail-closed, while not re-adding an `ask` deny once `ask` is already
+// on disk) and preserves permissions' own denies so
 // `generate` and `--check` agree.
 export const applyIgnoreReadDenies = (params: {
   settings: ClaudeSettingsJson;
@@ -2641,31 +2648,26 @@ export const applyIgnoreReadDenies = (params: {
   } = params;
   const current = parsePermissionsBlock(settings);
   const normalizedEntries = permissionsReadEntries
-    ? new Set([...permissionsReadEntries].map((entry) => normalizeReadEntry(entry, readToolName)))
+    ? normalizedReadEntrySet(permissionsReadEntries, readToolName)
     : undefined;
   const normalizedAsks = permissionsReadAskEntries
-    ? new Set(
-        [...permissionsReadAskEntries].map((entry) => normalizeReadEntry(entry, readToolName)),
-      )
+    ? normalizedReadEntrySet(permissionsReadAskEntries, readToolName)
     : undefined;
   const normalizedDenies = permissionsReadDenyEntries
-    ? new Set(
-        [...permissionsReadDenyEntries].map((entry) => normalizeReadEntry(entry, readToolName)),
-      )
+    ? normalizedReadEntrySet(permissionsReadDenyEntries, readToolName)
     : undefined;
   const currentDenySet = new Set(current.deny);
-  const normalizedCurrentDenySet = new Set(
-    current.deny.map((entry) => normalizeReadEntry(entry, readToolName)),
-  );
-  const normalizedCurrentAskSet = new Set(
-    current.ask.map((entry) => normalizeReadEntry(entry, readToolName)),
-  );
+  const normalizedCurrentDenySet = normalizedReadEntrySet(current.deny, readToolName);
+  const normalizedCurrentAskSet = normalizedReadEntrySet(current.ask, readToolName);
   const effectiveReadDenies = normalizedEntries
     ? readDenies.filter((entry) => {
         const normalized = normalizeReadEntry(entry, readToolName);
         if (normalizedEntries.has(normalized) && !normalizedDenies?.has(normalized)) {
           if (!normalizedAsks?.has(normalized)) {
-            return false;
+            // Permissions drops a deny for an allowed pattern itself. Until
+            // then the one on disk stays, so a failure between the two steps
+            // does not open paths whose own deny is not written yet.
+            return currentDenySet.has(entry);
           }
           // Keep ignore's deny for `ask` patterns until permissions replaces
           // it with `ask`, so a failure between the two steps stays fail-closed.
@@ -2762,16 +2764,15 @@ export const applyPermissions = (params: {
   // would also sweep up entries another feature or the user wrote: a tool name
   // is only claimed when the caller says the canonical config manages it.
   const emitted = new Set([...allow, ...ask, ...deny]);
-  const normalizedEmitted = new Set(
-    [...emitted].map((entry) => normalizeReadEntry(entry, READ_TOOL_NAME)),
-  );
+  const normalizedEmitted = normalizedReadEntrySet(emitted, READ_TOOL_NAME);
   const keptIgnoreDenies = ignoreReadDenies
     ? ignoreReadDenies.filter(
         (entry) => !normalizedEmitted.has(normalizeReadEntry(entry, READ_TOOL_NAME)),
       )
     : [];
-  const normalizedNextDenySet = new Set(
-    [...keptIgnoreDenies, ...deny].map((entry) => normalizeReadEntry(entry, READ_TOOL_NAME)),
+  const normalizedNextDenySet = normalizedReadEntrySet(
+    [...keptIgnoreDenies, ...deny],
+    READ_TOOL_NAME,
   );
   const keepUnmanaged = (entries: string[]): string[] =>
     entries.filter((entry) => !managedToolNames.has(toolNameOf(entry)) && !emitted.has(entry));
@@ -2785,7 +2786,8 @@ export const applyPermissions = (params: {
     if (overwrittenReadDenies.length > 0) {
       logger.warn(
         `Permissions feature manages '${READ_TOOL_NAME}' tool and will overwrite ` +
-          `${overwrittenReadDenies.length} existing ${READ_TOOL_NAME} deny entries. ` +
+          `${overwrittenReadDenies.length} existing ${READ_TOOL_NAME} deny entries ` +
+          `(${formatOverriddenReadDenies(overwrittenReadDenies)}). ` +
           `Permissions take precedence.`,
       );
     }

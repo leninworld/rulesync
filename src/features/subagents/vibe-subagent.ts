@@ -80,13 +80,13 @@ function isVibeApprovalPolicyFileName(relativeFilePath: string): boolean {
  * policy, not to the agent. A key outside this list is kept, as Vibe keeps it:
  * an agent key passes, and an unknown key (a typo such as `disabled_tool`)
  * stays so Vibe can report it — or refuse it under `strict_config`.
- * Generated from the `VibeConfigSchema` fields of v3.2.9 minus `_AGENT_KEYS`
+ * Generated from the `VibeConfigSchema` fields of v3.2.10 minus `_AGENT_KEYS`
  * (unchanged since v3.1.5). Two former fields are kept so a file written for
  * the versions that had them does not carry them either: `installed_agents`
  * (up to v3.1.5) and `enable_auto_update` (up to v3.2.3; since v3.2.4 Vibe
  * reads it as an unknown key, which `strict_config` refuses).
- * @see https://github.com/mistralai/mistral-vibe/blob/v3.2.9/vibe/core/agents/models.py
- * @see https://github.com/mistralai/mistral-vibe/blob/v3.2.9/vibe/core/config/vibe_schema.py
+ * @see https://github.com/mistralai/mistral-vibe/blob/v3.2.10/vibe/core/agents/models.py
+ * @see https://github.com/mistralai/mistral-vibe/blob/v3.2.10/vibe/core/config/vibe_schema.py
  */
 const VIBE_AGENT_IGNORED_KEYS: ReadonlySet<string> = new Set([
   "safety",
@@ -215,9 +215,10 @@ const VIBE_AGENT_IGNORED_KEYS: ReadonlySet<string> = new Set([
   "experimental_enable_sandbox",
   "sandbox",
   "max_resident_sessions",
-  // Added in v3.2.8 and v3.2.9.
+  // Added in v3.2.8 to v3.2.10.
   "headless_keep_processes",
   "experimental_minimal_harness_prompt",
+  "smart_approve_classifier_timeout_seconds",
 ]);
 
 /**

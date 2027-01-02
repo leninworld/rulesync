@@ -28,6 +28,10 @@ import {
 } from "../features/permissions/reasonix-permissions.js";
 import { RulesyncPermissions } from "../features/permissions/rulesync-permissions.js";
 import { type ClaudecodeRulesCoTarget, RulesProcessor } from "../features/rules/rules-processor.js";
+import {
+  type AntigravityPluginFormat,
+  assertAntigravityPluginFormat,
+} from "../features/shared/antigravity-plugin-format.js";
 import { ensureAntigravityPluginManifests } from "../features/shared/antigravity-plugin-manifest.js";
 import { ensureCodexcliPluginManifests } from "../features/shared/codexcli-plugin-manifest.js";
 import { ensureCommandcodePluginManifests } from "../features/shared/commandcode-plugin-manifest.js";
@@ -99,6 +103,11 @@ import {
   resetRunWarningState,
 } from "../utils/warned-once.js";
 import { withWriteLandingCache } from "../utils/write-landing-cache.js";
+import {
+  deferOtherFormatSweep,
+  getConfiguredAntigravityPluginFormat,
+  skipPortablePluginFeature,
+} from "./antigravity-plugin-output.js";
 import { warnCopilotcliMcpShadowing } from "./copilotcli-mcp-shadowing.js";
 import { createFoldRootOverwriteWatch } from "./fold-root-overwrite-watch.js";
 import {
@@ -654,7 +663,7 @@ async function processFeatureWithRulesyncFiles(params: {
 }): Promise<FeatureGenerateResult> {
   const { config, processor, rulesyncFiles, sweepPlan, skipFilePaths, onToolFiles } = params;
   // A skipped rule may be the only source the processor found.
-  sweepPlan.registerGenerated({ paths: processor.listUnreadableSourceFilePaths() });
+  sweepPlan.registerGenerated({ paths: processor.listSkippedSourceOutputPaths() });
   // A source that failed to load also arrives empty, and "could not be read"
   // is not "no longer wanted", so it never retracts anything.
   const retractsForEmptySource =
@@ -1004,8 +1013,9 @@ async function hasRulesyncPermissionsSource(config: Config): Promise<boolean> {
  * Record the `Read(...)` / `read_file(...)` entries that a same-run
  * `permissions` step will emit for targets whose `ignore` and `permissions`
  * adapters share a file (`claudecode` in project scope, `reasonix` in both
- * scopes). The `ignore` step runs first and leaves those named entries to
- * `permissions`, while `permissions` keeps ignore entries it does not name, so
+ * scopes). The `ignore` step runs first: it adds no deny for a pattern that
+ * `permissions` allows, and leaves the read denies already on disk for named
+ * patterns in place until `permissions` replaces them, while `permissions` keeps ignore entries it does not name, so
  * both steps converge on the same file and `--check` settles.
  */
 async function recordSharedPermissionsReadEntries({
@@ -1279,6 +1289,7 @@ async function ensurePackagingPluginManifests({
       !config.getGlobal() && config.getTargets().includes("antigravity-plugin")
         ? config.getOutputRoots("antigravity-plugin")
         : [],
+    format: getConfiguredAntigravityPluginFormat(config),
     dryRun: config.isPreviewMode(),
     logger,
   });
@@ -1535,6 +1546,13 @@ async function generateInWriteLandingScope(params: {
     }
     for (const outputRoot of config.getOutputRoots(toolTarget)) {
       await assertPluginRootSafe({ toolTarget, outputRoot });
+      if (toolTarget === "antigravity-plugin") {
+        await assertAntigravityPluginFormat({
+          outputRoot,
+          format: getConfiguredAntigravityPluginFormat(config),
+          features: config.getFeatures(toolTarget),
+        });
+      }
     }
   }
 
@@ -1586,7 +1604,7 @@ async function generateInWriteLandingScope(params: {
 
   // Queued last so every claim of this run is registered before a retired
   // target's outputs are compared against them.
-  scheduleRetiredTargetSweeps({
+  await scheduleRetiredTargetSweeps({
     config,
     logger,
     sweepPlan,
@@ -2049,11 +2067,13 @@ async function generateRulesCore(params: {
     outputRoot,
     featureOptions,
     skills: processorSkills,
+    processorLogger = logger,
   }: {
     toolTarget: ToolTarget;
     outputRoot: string;
     featureOptions: FeatureOptions | undefined;
     skills: RulesyncSkill[] | undefined;
+    processorLogger?: Logger;
   }): RulesProcessor =>
     new RulesProcessor({
       outputRoot: resolveToolOutputRoot({
@@ -2077,7 +2097,7 @@ async function generateRulesCore(params: {
       claudecodeRulesCoTarget: getClaudecodeRulesCoTarget({ config, toolTarget, outputRoot }),
       sharesOutputRootWithAmp: sharesOutputRootWithAmp({ config, toolTarget, outputRoot }),
       dryRun: config.isPreviewMode(),
-      logger,
+      logger: processorLogger,
     });
 
   const isCheck = config.getCheck();
@@ -2109,16 +2129,36 @@ async function generateRulesCore(params: {
         continue;
       }
 
-      const processor = createProcessor({
+      const processorParams = {
         toolTarget,
         outputRoot,
         featureOptions: getRulesFeatureOptions(config, toolTarget),
         skills,
-      });
+      };
+      const processor = createProcessor(processorParams);
 
       const rulesyncFiles = await processor.loadRulesyncFiles({
         recordSkippedOutputs: config.getDelete() || config.getRetireTargets().length > 0,
       });
+      if (
+        toolTarget === "antigravity-plugin" &&
+        getConfiguredAntigravityPluginFormat(config) === "agent-plugins"
+      ) {
+        const skipped = await skipPortablePluginFeature({
+          config,
+          sweepPlan,
+          featureName: "rules",
+          processor,
+          nativeProcessor: createProcessor({
+            ...processorParams,
+            processorLogger: new DiscardingLogger(),
+          }),
+          rulesyncFiles,
+          logger,
+        });
+        if (skipped.sourceLoadFailed) sourceLoadFailed = true;
+        continue;
+      }
       await processor.warnForGenerate(generateWarningScans);
 
       const skipFilePaths = new Set<string>();
@@ -2290,6 +2330,8 @@ type FileFeatureProcessorOptions = {
   global: boolean;
   dryRun: boolean;
   logger: Logger;
+  /** Set for `antigravity-plugin` only. */
+  antigravityPluginFormat?: AntigravityPluginFormat;
 };
 
 /**
@@ -2343,7 +2385,11 @@ async function generateFileFeatureCore(params: {
         continue;
       }
 
-      const processor = createProcessor({
+      const antigravityPluginFormat =
+        toolTarget === "antigravity-plugin"
+          ? getConfiguredAntigravityPluginFormat(config)
+          : undefined;
+      const processorOptions: FileFeatureProcessorOptions = {
         outputRoot: resolveToolOutputRoot({
           outputRoot,
           toolTarget,
@@ -2355,15 +2401,49 @@ async function generateFileFeatureCore(params: {
         global: config.getGlobal(),
         dryRun: config.isPreviewMode(),
         logger,
-      });
+        antigravityPluginFormat,
+      };
+      const processor = createProcessor(processorOptions);
 
       const rulesyncFiles = await processor.loadRulesyncFiles();
+      if (antigravityPluginFormat === "agent-plugins" && featureName === "subagents") {
+        const skipped = await skipPortablePluginFeature({
+          config,
+          sweepPlan,
+          featureName,
+          processor,
+          nativeProcessor: createProcessor({
+            ...processorOptions,
+            logger: new DiscardingLogger(),
+          }),
+          rulesyncFiles,
+          logger,
+        });
+        if (skipped.sourceLoadFailed) sourceLoadFailed = true;
+        continue;
+      }
       const result = await processFeatureWithRulesyncFiles({
         config,
         processor,
         rulesyncFiles,
         sweepPlan,
       });
+      // The hooks of both formats are at the same paths, the MCP servers are not.
+      if (antigravityPluginFormat !== undefined && featureName === "mcp") {
+        deferOtherFormatSweep({
+          config,
+          sweepPlan,
+          processor,
+          otherFormatProcessor: createProcessor({
+            ...processorOptions,
+            antigravityPluginFormat:
+              antigravityPluginFormat === "native" ? "agent-plugins" : "native",
+            logger: new DiscardingLogger(),
+          }),
+          rulesyncFiles,
+          logger,
+        });
+      }
 
       totalCount += result.count;
       allPaths.push(...result.paths);

@@ -10,6 +10,7 @@ import type { RulesyncFile } from "../types/rulesync-file.js";
 import type { ToolTarget } from "../types/tool-targets.js";
 import { withFallbackLoggerTarget, WarningCollectingLogger } from "../utils/logger.js";
 import { resolveToolOutputRoot } from "../utils/tool-output-root.js";
+import { getConfiguredAntigravityPluginFormat } from "./antigravity-plugin-output.js";
 import type { DoctorDiagnostic } from "./doctor.js";
 
 /**
@@ -50,6 +51,9 @@ const FEATURE_PROCESSORS: Record<
         global: config.getGlobal(),
         dryRun: true,
         preserveUnownedHooks: config.getPreserveUnownedHooks(),
+        ...(toolTarget === "antigravity-plugin" && {
+          antigravityPluginFormat: getConfiguredAntigravityPluginFormat(config),
+        }),
         logger,
       }),
   },

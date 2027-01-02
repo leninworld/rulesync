@@ -1,4 +1,4 @@
-import { realpath } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
@@ -20,6 +20,7 @@ import {
   readFileContentOrNull,
   resolvedRelativePath,
   toPosixPath,
+  isSameInode,
 } from "../utils/file.js";
 import { isBlankJsonc } from "../utils/jsonc.js";
 import type { Logger } from "../utils/logger.js";
@@ -96,10 +97,11 @@ function isDeeplyEmpty(value: unknown): boolean {
 
 /**
  * Whether the top-level `key` holds nothing that an import could read. Agents,
- * commands, providers and MCP servers are maps keyed by name, where a name alone
- * is a setting (`"agent": {"reviewer": {}}`), so only a map without entries is
- * empty. `mcp.servers` is the V2 envelope of such a map. A permission rule
- * without an action states nothing at any depth.
+ * commands and providers are maps keyed by name, where a name alone is a
+ * setting (`"agent": {"reviewer": {}}`), so only a map without entries is
+ * empty. An MCP server without settings says neither what to run nor where to
+ * connect, and the values beside the servers (`mcp.timeout`) are not imported.
+ * A permission rule without an action states nothing at any depth.
  */
 function isEmptyConfigValue({ key, value }: { key: string; value: unknown }): boolean {
   if (key === "permission" || key === "permissions") {
@@ -111,12 +113,16 @@ function isEmptyConfigValue({ key, value }: { key: string; value: unknown }): bo
   if (Array.isArray(value)) {
     return value.length === 0;
   }
-  if (isRecord(value)) {
-    return Object.entries(value).every(
-      ([name, entry]) =>
-        entry === null ||
-        (key === "mcp" && name === "servers" && isRecord(entry) && Object.keys(entry).length === 0),
+  if (key === "mcp" && isRecord(value)) {
+    // The servers as the import reads them, from either layout.
+    const servers = lowerOpencodeV2Mcp(value);
+    return (
+      !isRecord(servers) ||
+      Object.values(servers).every((server) => !isRecord(server) || isDeeplyEmpty(server))
     );
+  }
+  if (isRecord(value)) {
+    return Object.values(value).every((entry) => entry === null);
   }
   return false;
 }
@@ -270,15 +276,17 @@ export async function warnUnreadOpencodeJson({
       () => readFileContentOrNull(filePath),
     );
     if (fileContent === null || fileContent.trim() === "") return;
-    // A link to the chosen file states no additional settings. Only suppress
-    // the warning after both reads succeeded and their paths resolve to the
-    // same file; if a path cannot be resolved, keep the usual warning.
+    // A symbolic or hard link to the chosen file states no additional settings.
+    // Only suppress the warning after both reads succeeded and the paths reach
+    // the same file; if that cannot be told, keep the usual warning.
     if (fileContent === chosenFile.content) {
-      const [jsonPath, jsoncPath] = await Promise.all([
-        realpath(filePath).catch(() => undefined),
-        realpath(chosenFile.path).catch(() => undefined),
-      ]);
-      if (jsonPath !== undefined && jsonPath === jsoncPath) return;
+      const [json, jsonc] = await Promise.all(
+        [filePath, chosenFile.path].map((path) =>
+          stat(path, { bigint: true }).catch(() => undefined),
+        ),
+      );
+      // Some Windows file systems report 0 for every file.
+      if (json?.ino && jsonc && isSameInode(json, jsonc)) return;
     }
     const config = parseOpencodeConfig({ fileContent, filePath });
     keys = [

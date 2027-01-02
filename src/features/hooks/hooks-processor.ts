@@ -65,6 +65,10 @@ import { reportToolLoadError } from "../../utils/tool-load-failure.js";
 import { isRecord } from "../../utils/type-guards.js";
 import { isPlainObject } from "../../utils/type-guards.js";
 import * as v from "../../utils/valibot.js";
+import {
+  type AntigravityPluginFormat,
+  detectAntigravityPluginFormat,
+} from "../shared/antigravity-plugin-format.js";
 import { AmpHooks } from "./amp-hooks.js";
 import {
   ANTIGRAVITY_CONVERTER_CONFIG,
@@ -75,6 +79,11 @@ import {
   ANTIGRAVITY_PLUGIN_PORTABLE_HOOKS_NOTE,
   AntigravityPluginHooks,
 } from "./antigravity-plugin-hooks.js";
+import {
+  ANTIGRAVITY_PORTABLE_CONVERTER_CONFIG,
+  ANTIGRAVITY_PORTABLE_HOOKS_OVERRIDE_KEY,
+  AntigravityPortablePluginHooks,
+} from "./antigravity-portable-plugin-hooks.js";
 import { AUGMENTCODE_CONVERTER_CONFIG, AugmentcodeHooks } from "./augmentcode-hooks.js";
 import {
   AUGMENTCODE_PLUGIN_CONVERTER_CONFIG,
@@ -1956,6 +1965,29 @@ const hooksProcessorToolTargetsGlobalImportable: ToolTarget[] = [...toolHooksFac
   .filter(([, f]) => f.meta.supportsGlobal && f.meta.supportsImport)
   .map(([t]) => t);
 
+/** What `antigravity-plugin` writes in the `agent-plugins` format. */
+const antigravityPortablePluginFactory: ToolHooksFactory = {
+  class: AntigravityPortablePluginHooks,
+  meta: { supportsProject: true, supportsGlobal: false, supportsImport: true },
+  ...converterCapabilities(ANTIGRAVITY_PORTABLE_CONVERTER_CONFIG),
+  supportsMatcher: true,
+};
+
+/** Warn that hooks written for the native protocol are left out of a portable plugin. */
+function warnIgnoredNativeAntigravityBlock({
+  config,
+  logger,
+}: {
+  config: HooksConfig;
+  logger: Logger;
+}): void {
+  const events = Object.keys(config["antigravity-ide"]?.hooks ?? {});
+  if (events.length === 0) return;
+  logger.warn(
+    `Skipped the "antigravity-ide" override hooks for antigravity-plugin: ${events.map(stripControlCharacters).join(", ")}. They are written for Antigravity's native hook protocol, which an Agent Plugins plugin does not use, so they are not in the plugin; the shared hooks of these events are. Write hooks for the Agent Plugins protocol in the "${ANTIGRAVITY_PORTABLE_HOOKS_OVERRIDE_KEY}" override block.`,
+  );
+}
+
 export class HooksProcessor extends FeatureProcessor {
   private readonly toolTarget: HooksProcessorToolTarget;
   private readonly global: boolean;
@@ -1970,6 +2002,7 @@ export class HooksProcessor extends FeatureProcessor {
   private readonly preserveUnownedHooks: boolean | undefined;
   private readonly refuseNonBooleanFailClosed: boolean;
   private readonly forConversion: boolean;
+  private readonly antigravityPluginFormat?: AntigravityPluginFormat;
   /** Whether this run generated hooks, so the sweep has nothing of its own to report. */
   private hasGenerated = false;
 
@@ -1993,6 +2026,7 @@ export class HooksProcessor extends FeatureProcessor {
     preserveUnownedHooks,
     refuseNonBooleanFailClosed = false,
     forConversion = false,
+    antigravityPluginFormat,
     logger,
   }: {
     outputRoot?: string;
@@ -2003,6 +2037,8 @@ export class HooksProcessor extends FeatureProcessor {
     preserveUnownedHooks?: boolean;
     refuseNonBooleanFailClosed?: boolean;
     forConversion?: boolean;
+    /** The format of `antigravity-plugin`; read from the plugin's manifest when unset. */
+    antigravityPluginFormat?: AntigravityPluginFormat;
     logger: Logger;
   }) {
     super({ outputRoot, inputRoots, dryRun, logger });
@@ -2017,6 +2053,18 @@ export class HooksProcessor extends FeatureProcessor {
     this.preserveUnownedHooks = preserveUnownedHooks;
     this.refuseNonBooleanFailClosed = refuseNonBooleanFailClosed;
     this.forConversion = forConversion;
+    this.antigravityPluginFormat = antigravityPluginFormat;
+  }
+
+  private async resolveFactory(): Promise<ToolHooksFactory> {
+    if (this.toolTarget === "antigravity-plugin") {
+      const format =
+        this.antigravityPluginFormat ?? (await detectAntigravityPluginFormat(this.outputRoot));
+      if (format === "agent-plugins") return antigravityPortablePluginFactory;
+    }
+    const factory = toolHooksFactories.get(this.toolTarget);
+    if (!factory) throw new Error(`Unsupported tool target: ${this.toolTarget}`);
+    return factory;
   }
 
   async loadRulesyncFiles(): Promise<RulesyncFile[]> {
@@ -2061,8 +2109,7 @@ export class HooksProcessor extends FeatureProcessor {
     forDeletion?: boolean;
   } = {}): Promise<ToolFile[]> {
     try {
-      const factory = toolHooksFactories.get(this.toolTarget);
-      if (!factory) throw new Error(`Unsupported tool target: ${this.toolTarget}`);
+      const factory = await this.resolveFactory();
       const paths = factory.class.getSettablePaths({ global: this.global });
 
       if (forDeletion) {
@@ -2121,13 +2168,19 @@ export class HooksProcessor extends FeatureProcessor {
     }
     this.hasGenerated = true;
 
-    const factory = toolHooksFactories.get(this.toolTarget);
-    if (!factory) throw new Error(`Unsupported tool target: ${this.toolTarget}`);
+    const factory = await this.resolveFactory();
+    const isPortablePlugin = factory === antigravityPortablePluginFactory;
 
     const config = rulesyncHooks.getJson();
     const sharedHooks = config.hooks;
-    const overrideKey = HOOKS_OVERRIDE_KEY_ALIASES[this.toolTarget] ?? this.toolTarget;
-    warnIgnoredAliasSourceBlock({ config, toolTarget: this.toolTarget, logger: this.logger });
+    const overrideKey = isPortablePlugin
+      ? ANTIGRAVITY_PORTABLE_HOOKS_OVERRIDE_KEY
+      : (HOOKS_OVERRIDE_KEY_ALIASES[this.toolTarget] ?? this.toolTarget);
+    if (isPortablePlugin) {
+      warnIgnoredNativeAntigravityBlock({ config, logger: this.logger });
+    } else {
+      warnIgnoredAliasSourceBlock({ config, toolTarget: this.toolTarget, logger: this.logger });
+    }
     const overrideHooks = overrideHooksOf({ config, overrideKey, factory });
     const effectiveHooks = { ...sharedHooks, ...overrideHooks };
     const skippedEvents = unsupportedEventNames({ factory, sharedHooks, effectiveHooks });

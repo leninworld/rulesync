@@ -1070,7 +1070,7 @@ export class PermissionsProcessor extends FeatureProcessor {
 
   /**
    * How `toolTarget`'s own `{tool}.permission` block names a category its
-   * import reads back, for `RulesyncPermissions.mergeImportedJson`.
+   * import reads back, for `mergeImportedJson`.
    */
   static getImportedCategoryScope(
     toolTarget: ToolTarget,

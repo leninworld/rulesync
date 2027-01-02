@@ -48,7 +48,7 @@ export function isValidAgentPluginsName(name: string): boolean {
  * unreadable. `onBom` is called for one that is readable after its byte order
  * mark.
  */
-async function readManifest({
+export async function readAgentPluginsManifest({
   manifestPath,
   onBom,
 }: {
@@ -78,6 +78,8 @@ export type AgentPluginsManifestDialect = {
   tool: string;
   supportedVersions: ReadonlySet<string>;
   missingSchemaConsequence: string;
+  /** The version a manifest Rulesync creates declares; 1.0.0 when unset. */
+  createdVersion?: string;
   /**
    * Extra top-level fields for a manifest Rulesync creates at `outputRoot`,
    * written after `$schema` and `name`.
@@ -105,7 +107,7 @@ export async function resolveAgentPluginsMcpSchemaUrl({
   outputRoot: string;
   supportedVersions: ReadonlySet<string>;
 }): Promise<string> {
-  const manifest = await readManifest({
+  const manifest = await readAgentPluginsManifest({
     manifestPath: join(outputRoot, AGENT_PLUGINS_MANIFEST_FILE_NAME),
   });
   const schema = manifest?.$schema;
@@ -120,8 +122,8 @@ export async function resolveAgentPluginsMcpSchemaUrl({
 
 /**
  * Create the root `plugin.json` that makes each output root an Agent Plugins
- * plugin. Only `$schema` (the published 1.0.0) and the required `name` are
- * written, the name derived from the plugin directory's name, plus whatever
+ * plugin. Only `$schema` (1.0.0 unless the dialect names another
+ * `createdVersion`) and the required `name` are written, the name derived from the plugin directory's name, plus whatever
  * the dialect's `buildExtraFields` adds for the client; the other
  * manifest fields (`description`, `version`, `author`, ...) have no Rulesync
  * source. An existing manifest is never rewritten, since it may carry
@@ -147,14 +149,19 @@ export async function ensureAgentPluginsManifests({
     missingSchemaConsequence,
     buildExtraFields,
     checkExistingManifest,
+    createdVersion,
   } = dialect;
+  const createdSchema =
+    createdVersion === undefined
+      ? AGENT_PLUGINS_PLUGIN_SCHEMA_URL
+      : agentPluginsSchemaUrl({ version: createdVersion, kind: "plugin" });
   const paths: string[] = [];
   const refusedPaths: string[] = [];
   const noteName = createPluginNameCollisionTracker({ logger, toolName: tool });
 
   for (const outputRoot of outputRoots) {
     const filePath = join(outputRoot, AGENT_PLUGINS_MANIFEST_FILE_NAME);
-    const existing = await readManifest({
+    const existing = await readAgentPluginsManifest({
       manifestPath: filePath,
       onBom: () =>
         warnOnceWithFallback(
@@ -184,14 +191,14 @@ export async function ensureAgentPluginsManifests({
           `The ${tool} plugin manifest ${quoteForLog(filePath)} declares Agent Plugins ` +
             `version ${quoteForLog(version)}, which ${tool} does not support, so ${tool} ` +
             `rejects the plugin and loads none of its components. Set "$schema" to ` +
-            `${quoteForLog(AGENT_PLUGINS_PLUGIN_SCHEMA_URL)}.`,
+            `${quoteForLog(createdSchema)}.`,
         );
       } else if (version === undefined) {
         warnOnceWithFallback(
           logger,
           `The ${tool} plugin manifest ${quoteForLog(filePath)} has no recognized ` +
             `Agent Plugins plugin "$schema", so ${missingSchemaConsequence}. Set ` +
-            `"$schema" to ${quoteForLog(AGENT_PLUGINS_PLUGIN_SCHEMA_URL)}.`,
+            `"$schema" to ${quoteForLog(createdSchema)}.`,
         );
       }
       if (typeof existing.name === "string") {
@@ -235,7 +242,7 @@ export async function ensureAgentPluginsManifests({
     const content = addTrailingNewline(
       JSON.stringify(
         {
-          $schema: AGENT_PLUGINS_PLUGIN_SCHEMA_URL,
+          $schema: createdSchema,
           name,
           ...(await buildExtraFields?.({ outputRoot })),
         },

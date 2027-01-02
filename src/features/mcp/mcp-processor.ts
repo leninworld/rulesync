@@ -10,16 +10,24 @@ import { ToolTarget } from "../../types/tool-targets.js";
 import { quoteForLog } from "../../utils/control-characters.js";
 import { formatError } from "../../utils/error.js";
 import { isFileNotFoundError } from "../../utils/file.js";
+import { blankBom, parseJsonc } from "../../utils/jsonc.js";
 import type { Logger } from "../../utils/logger.js";
+import { quoteValueForWarning } from "../../utils/quote-value.js";
 import { reportToolLoadError } from "../../utils/tool-load-failure.js";
+import { isPlainObject } from "../../utils/type-guards.js";
 import * as v from "../../utils/valibot.js";
 import { getRunSharedEntries, recordRunSharedEntries } from "../../utils/warned-once.js";
+import {
+  type AntigravityPluginFormat,
+  detectAntigravityPluginFormat,
+} from "../shared/antigravity-plugin-format.js";
 import { AiassistantMcp } from "./aiassistant-mcp.js";
 import { AiderdeskMcp } from "./aiderdesk-mcp.js";
 import { AmpMcp } from "./amp-mcp.js";
 import { AntigravityCliMcp } from "./antigravity-cli-mcp.js";
 import { AntigravityIdeMcp } from "./antigravity-ide-mcp.js";
 import { AntigravityPluginMcp } from "./antigravity-plugin-mcp.js";
+import { AntigravityPortablePluginMcp } from "./antigravity-portable-plugin-mcp.js";
 import { AugmentcodeMcp } from "./augmentcode-mcp.js";
 import { AugmentcodePluginMcp } from "./augmentcode-plugin-mcp.js";
 import { BbMcp } from "./bb-mcp.js";
@@ -138,8 +146,10 @@ type ToolMcpFactory = {
       outputRoot?: string;
       global?: boolean;
       rulesyncMcp: RulesyncMcp;
+      toolMcp?: ToolMcp;
       logger?: Logger;
     }): ToolFile[] | Promise<ToolFile[]>;
+    getDeletableAuxiliaryFiles?(params: { outputRoot: string }): ToolFile[];
   };
   meta: {
     /** Whether the tool supports project-level MCP configuration */
@@ -1429,6 +1439,17 @@ const mcpProcessorToolTargetsGlobal: ToolTarget[] = [...toolMcpFactories]
  */
 type GetFactory = (target: McpProcessorToolTarget) => ToolMcpFactory;
 
+/** What `antigravity-plugin` writes in the `agent-plugins` format. */
+const antigravityPortablePluginFactory: ToolMcpFactory = {
+  class: AntigravityPortablePluginMcp,
+  meta: {
+    supportsProject: true,
+    supportsGlobal: false,
+    supportsEnabledTools: true,
+    supportsDisabledTools: true,
+  },
+};
+
 const defaultGetFactory: GetFactory = (target) => {
   const factory = toolMcpFactories.get(target);
   if (!factory) {
@@ -1516,6 +1537,47 @@ function warnIfDevinPluginBundleConflicts({
   recordRunSharedEntries(key, [...written, toolTarget, content]);
 }
 
+/** The keys one of which every server a reader understood has. */
+const CONNECTION_KEYS = ["command", "url", "httpUrl", "serverUrl"] as const;
+
+/**
+ * Refuse a server that is not an object in the tool's file and that its reader
+ * did not understand: a reader that spreads each server turns `"cmd"` into
+ * `{"0":"c","1":"m","2":"d"}`, which later checks accept. Left alone are a
+ * reader that leaves such a server out, and one whose format has servers that
+ * are not objects (Xum writes a stdio server as its command line), since the
+ * result then says how to connect.
+ */
+function assertImportedServersAreObjects({
+  toolMcp,
+  rulesyncMcp,
+}: {
+  toolMcp: ToolMcp;
+  rulesyncMcp: RulesyncMcp;
+}): void {
+  let raw: unknown;
+  try {
+    raw = parseJsonc(blankBom(toolMcp.getFileContent()));
+  } catch {
+    // Not JSON, such as a TOML or YAML config.
+    return;
+  }
+  if (!isPlainObject(raw)) return;
+  // `servers` is the key of the VS Code layout (`.vscode/mcp.json`).
+  const rawServers = [raw.mcpServers, raw.servers].flatMap((servers) =>
+    isPlainObject(servers) ? Object.entries(servers) : [],
+  );
+  const converted: unknown = rulesyncMcp.getJson().mcpServers;
+  if (!isPlainObject(converted)) return;
+  for (const [serverName, server] of rawServers) {
+    if (isPlainObject(server) || !Object.hasOwn(converted, serverName)) continue;
+    const result = converted[serverName];
+    if (!isPlainObject(result) || !CONNECTION_KEYS.some((key) => Object.hasOwn(result, key))) {
+      throw new Error(`Expected MCP server ${quoteValueForWarning(serverName)} to be an object`);
+    }
+  }
+}
+
 export class McpProcessor extends FeatureProcessor {
   private readonly toolTarget: McpProcessorToolTarget;
   private readonly global: boolean;
@@ -1530,6 +1592,7 @@ export class McpProcessor extends FeatureProcessor {
   private readonly getFactory: GetFactory;
   private readonly featureOptions?: FeatureOptions;
   private readonly preserveUnownedMcpServers: boolean;
+  private readonly antigravityPluginFormat?: AntigravityPluginFormat;
 
   constructor({
     outputRoot = process.cwd(),
@@ -1541,6 +1604,7 @@ export class McpProcessor extends FeatureProcessor {
     logger,
     featureOptions,
     preserveUnownedMcpServers = false,
+    antigravityPluginFormat,
   }: {
     outputRoot?: string;
     inputRoots?: readonly [string, ...string[]] | readonly string[];
@@ -1551,6 +1615,8 @@ export class McpProcessor extends FeatureProcessor {
     logger: Logger;
     featureOptions?: FeatureOptions;
     preserveUnownedMcpServers?: boolean;
+    /** The format of `antigravity-plugin`; read from the plugin's manifest when unset. */
+    antigravityPluginFormat?: AntigravityPluginFormat;
   }) {
     super({ outputRoot, inputRoots, dryRun, logger });
     const result = v.safeParse(McpProcessorToolTargetSchema, toolTarget);
@@ -1564,6 +1630,16 @@ export class McpProcessor extends FeatureProcessor {
     this.getFactory = getFactory;
     this.featureOptions = featureOptions;
     this.preserveUnownedMcpServers = preserveUnownedMcpServers;
+    this.antigravityPluginFormat = antigravityPluginFormat;
+  }
+
+  private async resolveFactory(): Promise<ToolMcpFactory> {
+    if (this.toolTarget === "antigravity-plugin") {
+      const format =
+        this.antigravityPluginFormat ?? (await detectAntigravityPluginFormat(this.outputRoot));
+      if (format === "agent-plugins") return antigravityPortablePluginFactory;
+    }
+    return this.getFactory(this.toolTarget);
   }
 
   /**
@@ -1592,7 +1668,7 @@ export class McpProcessor extends FeatureProcessor {
     forDeletion?: boolean;
   } = {}): Promise<ToolFile[]> {
     try {
-      const factory = this.getFactory(this.toolTarget);
+      const factory = await this.resolveFactory();
       const paths = factory.class.getSettablePaths({ global: this.global });
 
       if (forDeletion) {
@@ -1603,7 +1679,10 @@ export class McpProcessor extends FeatureProcessor {
           global: this.global,
         });
 
-        const toolMcps = toolMcp.isDeletable() ? [toolMcp] : [];
+        const toolMcps = [
+          ...(toolMcp.isDeletable() ? [toolMcp] : []),
+          ...(factory.class.getDeletableAuxiliaryFiles?.({ outputRoot: this.outputRoot }) ?? []),
+        ];
         this.logger.debug(`Successfully loaded ${toolMcps.length} ${this.toolTarget} MCP files`);
         return toolMcps;
       }
@@ -1646,7 +1725,7 @@ export class McpProcessor extends FeatureProcessor {
       throw new Error(`No ${RULESYNC_MCP_RELATIVE_FILE_PATH} found.`);
     }
 
-    const factory = this.getFactory(this.toolTarget);
+    const factory = await this.resolveFactory();
     // Resolve the tool-scoped `{toolname}.mcpServers` block and the
     // deprecated per-server `targets` filter for this target.
     const targetedRulesyncMcp = rulesyncMcp.forTarget({
@@ -1703,6 +1782,7 @@ export class McpProcessor extends FeatureProcessor {
       outputRoot: this.outputRoot,
       global: this.global,
       rulesyncMcp,
+      toolMcp,
       logger: this.logger,
     });
 
@@ -1718,14 +1798,16 @@ export class McpProcessor extends FeatureProcessor {
 
     // `oidc` turns on Copilot CLI's OIDC token injection, so only Copilot
     // CLI's own config may bring it into the canonical source.
-    const rulesyncMcps = toolMcps.map((toolMcp) =>
-      dropOidcImportedFromOtherTools({
-        rulesyncMcp: toolMcp.toRulesyncMcp(),
+    const rulesyncMcps = toolMcps.map((toolMcp) => {
+      const rulesyncMcp = toolMcp.toRulesyncMcp();
+      assertImportedServersAreObjects({ toolMcp, rulesyncMcp });
+      return dropOidcImportedFromOtherTools({
+        rulesyncMcp,
         toolTarget: this.toolTarget,
         global: this.global,
         logger: this.logger,
-      }),
-    );
+      });
+    });
 
     return rulesyncMcps;
   }
