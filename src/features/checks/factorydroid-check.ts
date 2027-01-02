@@ -8,8 +8,7 @@ import {
 } from "../../constants/factorydroid-paths.js";
 import { SKILL_FILE_NAME } from "../../constants/general.js";
 import { type ToolTarget } from "../../types/tool-targets.js";
-import { quoteForLog } from "../../utils/control-characters.js";
-import { readFileContentOrNull, toPosixPath } from "../../utils/file.js";
+import { readFileContentOrNull } from "../../utils/file.js";
 import { stringifyFrontmatter } from "../../utils/frontmatter.js";
 import { type Logger, warnWithFallback } from "../../utils/logger.js";
 import { quoteValueForWarning } from "../../utils/quote-value.js";
@@ -50,6 +49,12 @@ const guidelinesDirPath = (review: Review): string =>
 
 const reviewOfDirPath = (relativeDirPath: string): Review =>
   basename(relativeDirPath) === GUIDELINES.security.dirName ? "security" : "code";
+
+/** Whether `file` holds nothing but what rulesync wrote. */
+const isGeneratedFile = (file: ToolCheck): boolean =>
+  isOnlyGeneratedSections(
+    withoutGeneratedFrontmatter(file.getFileContent(), reviewOfDirPath(file.getRelativeDirPath())),
+  );
 
 /** The reviews `factorydroid.review` of a check names; `code` when unset. */
 function reviewsOf(rulesyncCheck: RulesyncCheck, logger: Logger | undefined): readonly Review[] {
@@ -315,9 +320,10 @@ export class FactorydroidCheck extends AggregatedToolCheck {
    * Make one check of a section both files hold with the same text. Sections
    * that only share the name are two checks, so the security one is renamed.
    *
-   * Where the result overwrites the sources, a file that holds only generated
-   * sections is not read beside a hand-written one: the user imports the former because it blocks generation, and the
-   * sources of the latter say more than the file does (`targets`, `severity`).
+   * An import overwrites the sources, which say more than the files do
+   * (`targets`, `severity`). One is usually run for a hand-written file that
+   * blocks generation, so beside such a file the checks found only in a
+   * generated one are left out.
    */
   static importToolChecks({
     toolChecks,
@@ -328,35 +334,24 @@ export class FactorydroidCheck extends AggregatedToolCheck {
     overwritesSources: boolean;
     logger?: Logger;
   }): RulesyncCheck[] {
-    const generated = toolChecks.filter((file) =>
-      isOnlyGeneratedSections(
-        withoutGeneratedFrontmatter(
-          file.getFileContent(),
-          reviewOfDirPath(file.getRelativeDirPath()),
-        ),
-      ),
+    const files = toolChecks
+      .map((file) => ({ checks: file.toRulesyncChecks(), isGenerated: isGeneratedFile(file) }))
+      .filter(({ checks }) => checks.length > 0);
+    const handWrittenNames = new Set(
+      files.filter((file) => !file.isGenerated).flatMap((file) => file.checks.map(checkStem)),
     );
-    const handWritten = toolChecks.filter((file) => !generated.includes(file));
-    const skipsGenerated = overwritesSources && generated.length > 0 && handWritten.length > 0;
-    if (skipsGenerated) {
-      const pathsOf = (files: ToolCheck[]) =>
-        files.map((file) => quoteForLog(toPosixPath(file.getRelativePathFromCwd()))).join(", ");
-      warnWithFallback(
-        logger,
-        `Factory Droid checks: not importing ${pathsOf(generated)}, which holds only checks ` +
-          `rulesync generated, beside the hand-written ${pathsOf(handWritten)}. Move the ` +
-          `hand-written file away and import again if their sources are gone.`,
-      );
-    }
-    const checks = (skipsGenerated ? handWritten : toolChecks).flatMap((file) =>
-      file.toRulesyncChecks(),
-    );
+    const leavesOut = (name: string) =>
+      overwritesSources && handWrittenNames.size > 0 && !handWrittenNames.has(name);
+
     const result = new Map<string, RulesyncCheck>();
-    const used = new Set(checks.map((check) => checkStem(check)));
-    for (const check of checks) {
+    const used = new Set(files.flatMap((file) => file.checks.map(checkStem)));
+    const leftOut = new Set<string>();
+    for (const check of files.flatMap((file) => file.checks)) {
       const name = checkStem(check);
       const earlier = result.get(name);
-      if (earlier === undefined) {
+      if (leavesOut(name)) {
+        leftOut.add(name);
+      } else if (earlier === undefined) {
         result.set(name, check);
       } else if (earlier.getBody() === check.getBody()) {
         result.set(name, withReview({ check, review: "both" }));
@@ -369,6 +364,15 @@ export class FactorydroidCheck extends AggregatedToolCheck {
         );
         result.set(renamed, withReview({ check, review: "security", name: renamed }));
       }
+    }
+    if (leftOut.size > 0) {
+      warnWithFallback(
+        logger,
+        `Factory Droid checks: not importing ${[...leftOut].map((name) => quoteValueForWarning(name)).join(", ")}, found only in a ` +
+          `guidelines file that rulesync generated, to keep the settings of the checks it was ` +
+          `generated from. If those are gone, move the hand-written guidelines file away and ` +
+          `import again.`,
+      );
     }
     return [...result.values()];
   }

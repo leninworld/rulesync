@@ -166,15 +166,51 @@ describe("FactorydroidCheck", () => {
     ]);
     expect(checks[0]!.getFrontmatter().factorydroid).toEqual({ review: "security" });
     expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining(
-        'not importing ".factory/skills/review-guidelines/SKILL.md", which holds only checks',
-      ),
+      expect.stringContaining('not importing "a", found only in a guidelines file'),
     );
     // A conversion overwrites no source, so it reads both.
     expect(
       FactorydroidCheck.importToolChecks({ toolChecks, overwritesSources: false, logger }),
     ).toHaveLength(2);
     expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a check of both files when text was added to one of them", async () => {
+    const [code, security] = await generate([
+      checkOf({ name: "x", body: "X.", review: "both" }),
+      checkOf({ name: "y", body: "Y.", review: "security" }),
+    ]);
+    const importWith = (codeContent: string) =>
+      FactorydroidCheck.importToolChecks({
+        toolChecks: [
+          new FactorydroidCheck({
+            outputRoot: testDir,
+            relativeDirPath: GUIDELINES_DIR,
+            relativeFilePath: SKILL_FILE_NAME,
+            fileContent: codeContent,
+          }),
+          security!,
+        ],
+        overwritesSources: true,
+        logger: createMockLogger(),
+      }).map((check) => [
+        check.getRelativeFilePath(),
+        check.getBody(),
+        check.getFrontmatter().factorydroid,
+      ]);
+    const edited = code!.getFileContent().replace("<!--", "Intro.\n\n<!--");
+
+    expect(importWith(edited)).toEqual([
+      ["review-guidelines.md", "Intro.", undefined],
+      ["x.md", "X.", { review: "both" }],
+    ]);
+    expect(importWith(edited.replace("X.", "Edited."))).toEqual([
+      ["review-guidelines.md", "Intro.", undefined],
+      ["x.md", "Edited.", undefined],
+      ["x-security.md", "X.", { review: "security" }],
+    ]);
+    // A blank file is not a hand-written one.
+    expect(importWith("").map(([name]) => name)).toEqual(["x.md", "y.md"]);
   });
 
   it("recognizes a generated file with a byte order mark", async () => {

@@ -76,7 +76,7 @@ type ToolCheckFactory = {
     /** Convert the imported files together, where several can hold one check. */
     importToolChecks?(params: {
       toolChecks: ToolCheck[];
-      /** Whether the result overwrites the checks in `.rulesync/checks/`. */
+      /** Whether the result overwrites the sources the files were generated from. */
       overwritesSources: boolean;
       logger: Logger;
     }): RulesyncCheck[];
@@ -407,7 +407,7 @@ export class ChecksProcessor extends FeatureProcessor {
     toolTarget: ToolTarget;
     global?: boolean;
     getFactory?: GetFactory;
-    /** Set for an import, whose result is written to `.rulesync/checks/`. */
+    /** Set for an import, whose result overwrites the sources of this project. */
     overwritesSources?: boolean;
     dryRun?: boolean;
     logger: Logger;
