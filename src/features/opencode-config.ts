@@ -97,10 +97,11 @@ function isDeeplyEmpty(value: unknown): boolean {
 
 /**
  * Whether the top-level `key` holds nothing that an import could read. Agents,
- * commands, providers and MCP servers are maps keyed by name, where a name alone
- * is a setting (`"agent": {"reviewer": {}}`), so only a map without entries is
- * empty. `mcp.servers` is the V2 envelope of such a map. A permission rule
- * without an action states nothing at any depth.
+ * commands and providers are maps keyed by name, where a name alone is a
+ * setting (`"agent": {"reviewer": {}}`), so only a map without entries is
+ * empty. An MCP server without settings says neither what to run nor where to
+ * connect, and the values beside the servers (`mcp.timeout`) are not imported.
+ * A permission rule without an action states nothing at any depth.
  */
 function isEmptyConfigValue({ key, value }: { key: string; value: unknown }): boolean {
   if (key === "permission" || key === "permissions") {
@@ -112,12 +113,16 @@ function isEmptyConfigValue({ key, value }: { key: string; value: unknown }): bo
   if (Array.isArray(value)) {
     return value.length === 0;
   }
-  if (isRecord(value)) {
-    return Object.entries(value).every(
-      ([name, entry]) =>
-        entry === null ||
-        (key === "mcp" && name === "servers" && isRecord(entry) && Object.keys(entry).length === 0),
+  if (key === "mcp" && isRecord(value)) {
+    // The servers as the import reads them, from either layout.
+    const servers = lowerOpencodeV2Mcp(value);
+    return (
+      !isRecord(servers) ||
+      Object.values(servers).every((server) => !isRecord(server) || isDeeplyEmpty(server))
     );
+  }
+  if (isRecord(value)) {
+    return Object.values(value).every((entry) => entry === null);
   }
   return false;
 }

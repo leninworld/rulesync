@@ -468,6 +468,33 @@ describe("import destination", () => {
     },
   );
 
+  it("imports no flat Kimi Code skill in place of an undecided directory of its name", async () => {
+    await ensureDir(join(projectDir, ".rulesync"));
+    await symlink(
+      join(projectDir, "missing"),
+      join(projectDir, ".rulesync", "commands"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    const source = join(projectDir, RULESYNC_SKILLS_RELATIVE_DIR_PATH, "bar", "SKILL.md");
+    const existing = "---\nname: bar\ndescription: d\n---\nExisting.\n";
+    await writeFileContent(source, existing);
+    const skillsDir = join(projectDir, ".kimi-code", "skills");
+    await writeFileContent(
+      join(skillsDir, "foo", "SKILL.md"),
+      "---\nname: bar\ndescription: d\n---\nDirectory.\n",
+    );
+    await writeFileContent(
+      join(skillsDir, "bar.md"),
+      "---\nname: bar\ndescription: d\n---\nFlat.\n",
+    );
+    const config = await ConfigResolver.resolve({ targets: ["kimi-code"], features: ["skills"] });
+
+    const result = await importFromTool({ config, tool: "kimi-code", logger: createMockLogger() });
+
+    expect(result.loadFailures).toHaveLength(1);
+    expect(await readFileContent(source)).toBe(existing);
+  });
+
   it.each(["import", "convert"] as const)(
     "goes on with the other features of an %s when commands/ is a broken link",
     async (operation) => {
