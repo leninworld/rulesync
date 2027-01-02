@@ -610,4 +610,73 @@ describe("Vibe models mapping", () => {
 
     expect(warnedMessages(logger).join()).toContain('"p" (removing "api_key_env_var")');
   });
+
+  it("keeps two models of a provider whose keys differ only by its ID", async () => {
+    const config = await generate({
+      source: {
+        providers: {
+          p: { api: API, models: { auto: { id: "my/auto" }, "p/auto": { id: "p/auto" } } },
+        },
+        default: { provider: "p", model: "auto" },
+      },
+    });
+
+    expect(config.active_model).toBe("p/auto");
+    expect(config.models).toEqual([
+      { name: "my/auto", provider: "p", alias: "p/auto" },
+      { name: "p/auto", provider: "p", alias: "p/p/auto" },
+    ]);
+  });
+
+  it("skips a model when the last entry of its alias is another provider's", async () => {
+    const models = [
+      { name: "x", provider: "p", alias: "p/x" },
+      { name: "x", provider: "q", alias: "p/x" },
+    ];
+    await writeConfig({ models });
+    const config = await generate({
+      source: {
+        providers: { p: { api: API, models: { x: { id: "x2" } } } },
+        default: { provider: "p", model: "x" },
+      },
+    });
+
+    expect(config.models).toEqual(models);
+    expect(config.active_model).toBeUndefined();
+  });
+
+  it.each([
+    ["config.toml", "config.toml", false],
+    ["a fragment", "config.d/10.toml", true],
+  ])(
+    "does not send built-in Mistral models to the endpoint %s sets",
+    async (_name, path, global) => {
+      const existing = { providers: [{ name: "mistral", api_base: API }] };
+      await writeConfig(existing, path);
+      const logger = createMockLogger();
+      const config = await generate({
+        source: {
+          providers: { mistral: { npm: "@ai-sdk/mistral", models: { cod: { id: "devstral" } } } },
+          default: { provider: "mistral", model: "cod" },
+        },
+        logger,
+        global,
+      });
+
+      expect(config).toEqual(global ? {} : existing);
+      expect(warnedMessages(logger).join()).toContain("skipping the models of provider");
+      expect(warnedMessages(logger).join()).toContain(
+        'not writing the default model "mistral/cod"',
+      );
+    },
+  );
+
+  it("adds no backend to an entry without one, which may sign in through the browser", async () => {
+    await writeConfig({ providers: [{ name: "mistral", api_base: API, api_style: "openai" }] });
+    const { providers } = await generate({
+      source: { providers: { mistral: { api: API, npm: "@ai-sdk/openai-compatible" } } },
+    });
+
+    expect(providers).toEqual([{ name: "mistral", api_base: API, api_style: "openai" }]);
+  });
 });
