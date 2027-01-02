@@ -14,6 +14,12 @@ export const ANTIGRAVITY_PLUGIN_SKILLS_DIR = "skills";
 export const ANTIGRAVITY_PLUGIN_AGENTS_DIR = "agents";
 export const ANTIGRAVITY_PLUGIN_MCP_FILE_NAME = "mcp_config.json";
 export const ANTIGRAVITY_PLUGIN_HOOKS_FILE_NAME = "hooks.json";
+// The MCP files of a plugin in the Agent Plugins format, which does not read
+// `mcp_config.json` at its root: the portable servers, and an overlay with the
+// fields only Antigravity has.
+// @see https://antigravity.google/docs/build-plugins
+export const ANTIGRAVITY_PLUGIN_PORTABLE_MCP_FILE_NAME = "mcp.json";
+export const ANTIGRAVITY_PLUGIN_EXTENSION_DIR = "com.google.antigravity";
 // The manifest that marks a directory as an Antigravity plugin.
 // @see https://antigravity.google/docs/plugins
 export const ANTIGRAVITY_PLUGIN_MANIFEST_FILE_NAME = "plugin.json";

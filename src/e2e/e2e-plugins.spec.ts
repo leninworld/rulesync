@@ -207,6 +207,102 @@ Review changes before submission.
     expect(await fileExists(join(pluginRoot, "plugin.json"))).toBe(true);
   });
 
+  it("generates and imports an Antigravity plugin in the Agent Plugins format, and switches formats", async () => {
+    const testDir = getTestDir();
+    const pluginRoot = join(testDir, "packages", "review-plugin");
+    const inPlugin = (path: string) => join(pluginRoot, path);
+    const run = (options: { check?: boolean } = {}) =>
+      runGenerate({
+        target: "antigravity-plugin",
+        features: "rules,mcp,subagents,hooks",
+        outputRoots: pluginRoot,
+        deleteFiles: true,
+        ...options,
+      });
+    const setFormat = (pluginFormat: string) =>
+      writeFileContent(
+        join(testDir, "rulesync.jsonc"),
+        JSON.stringify({ targets: { "antigravity-plugin": { mcp: { pluginFormat } } } }),
+      );
+    const mcp = {
+      mcpServers: { review: { command: "node", args: ["server.mjs"], disabledTools: ["drop"] } },
+    };
+    const hooks = {
+      version: 1,
+      hooks: {
+        beforeSubmitPrompt: [{ type: "command", command: "node prompt.mjs" }],
+        preToolUse: [{ type: "command", matcher: "Bash", command: "node guard.mjs" }],
+      },
+    };
+    await writeFileContent(
+      join(testDir, RULESYNC_RULES_RELATIVE_DIR_PATH, "review.md"),
+      '---\ntargets: ["antigravity-plugin"]\ndescription: Review\n---\nReview changes.\n',
+    );
+    await writeFileContent(
+      join(testDir, RULESYNC_SUBAGENTS_RELATIVE_DIR_PATH, "reviewer.md"),
+      '---\ntargets: ["antigravity-plugin"]\nname: reviewer\ndescription: Reviews\n---\nReview.\n',
+    );
+    const mcpPath = join(testDir, RULESYNC_MCP_RELATIVE_FILE_PATH);
+    const hooksPath = join(testDir, RULESYNC_HOOKS_RELATIVE_FILE_PATH);
+    await writeFileContent(mcpPath, JSON.stringify(mcp));
+    await writeFileContent(hooksPath, JSON.stringify(hooks));
+    await ensureDir(pluginRoot);
+
+    const nativeFiles = ["mcp_config.json", "rules/review.md", "agents/reviewer.md"];
+    const portableFiles = ["mcp.json", "com.google.antigravity/mcp_config.json"];
+    const expectFiles = async (present: string[], absent: string[]) => {
+      for (const path of present) expect(await fileExists(inPlugin(path)), path).toBe(true);
+      for (const path of absent) expect(await fileExists(inPlugin(path)), path).toBe(false);
+    };
+
+    await run();
+    await expectFiles(nativeFiles, portableFiles);
+
+    // The native manifest is refused, and nothing is written beside it.
+    await setFormat("agent-plugins");
+    await expect(run()).rejects.toThrow();
+    await expectFiles(nativeFiles, portableFiles);
+
+    await removeFile(inPlugin("plugin.json"));
+    await writeFileContent(inPlugin("rules/own.md"), "Hand-written.\n");
+    await expect(run({ check: true })).rejects.toThrow();
+    await run();
+    await expectFiles([...portableFiles, "rules/own.md"], nativeFiles);
+    await run({ check: true });
+
+    const schemaOf = async (path: string) =>
+      JSON.parse(await readFileContent(inPlugin(path))).$schema;
+    for (const kind of ["plugin", "mcp", "hooks"]) {
+      expect(await schemaOf(`${kind}.json`)).toBe(
+        `https://agent-plugins.org/schemas/1.1.0/${kind}.schema.json`,
+      );
+    }
+    expect(
+      JSON.parse(await readFileContent(inPlugin("com.google.antigravity/mcp_config.json"))),
+    ).toEqual({ mcpServers: { review: { disabledTools: ["drop"] } } });
+    const portableHooks = JSON.parse(await readFileContent(inPlugin("hooks.json"))).hooks;
+    expect(Object.keys(portableHooks)).toEqual(["UserPromptSubmit", "PreToolUse"]);
+
+    await removeFile(mcpPath);
+    await removeFile(hooksPath);
+    await runImport({
+      target: "antigravity-plugin",
+      features: "mcp,hooks",
+      outputRoot: pluginRoot,
+    });
+    expect(JSON.parse(await readFileContent(mcpPath)).mcpServers).toEqual(mcp.mcpServers);
+    expect(JSON.parse(await readFileContent(hooksPath)).hooks).toEqual(hooks.hooks);
+
+    await setFormat("native");
+    await expect(run()).rejects.toThrow();
+    await removeFile(inPlugin("plugin.json"));
+    // A rules file in the native format's own tree is swept like any other.
+    await removeFile(inPlugin("rules/own.md"));
+    await run();
+    await expectFiles(nativeFiles, portableFiles);
+    await run({ check: true });
+  });
+
   it("generates and imports an AugmentCode plugin from an explicit plugin root", async () => {
     const testDir = getTestDir();
     const pluginRoot = join(testDir, "packages", "review-plugin");

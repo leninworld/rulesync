@@ -1557,6 +1557,9 @@ export const HooksConfigSchema = v.looseObject({
   augmentcode: v.optional(v.looseObject({ hooks: v.optional(hooksRecordSchema) })),
   "antigravity-ide": v.optional(v.looseObject({ hooks: v.optional(hooksRecordSchema) })),
   "antigravity-cli": v.optional(v.looseObject({ hooks: v.optional(hooksRecordSchema) })),
+  // Read only for a plugin in the Agent Plugins format, whose hook protocol is
+  // not the one the `antigravity-ide` block is written for.
+  "antigravity-plugin": v.optional(v.looseObject({ hooks: v.optional(hooksRecordSchema) })),
   hermesagent: v.optional(v.looseObject({ hooks: v.optional(hooksRecordSchema) })),
   jcode: v.optional(v.looseObject({ hooks: v.optional(hooksRecordSchema) })),
   junie: v.optional(v.looseObject({ hooks: v.optional(hooksRecordSchema) })),
@@ -1813,6 +1816,29 @@ export const ANTIGRAVITY_HOOK_EVENTS: readonly HookEvent[] = eventsOf(
  */
 export const ANTIGRAVITY_TO_CANONICAL_EVENT_NAMES: Record<string, string> = invertRecord(
   CANONICAL_TO_ANTIGRAVITY_EVENT_NAMES,
+);
+
+/**
+ * Map canonical event names to those of the portable `hooks.json` of an Agent
+ * Plugins 1.1.0 plugin.
+ * @see https://github.com/agentplugins/agent-plugins-spec/blob/main/spec/1.1.0.md
+ */
+export const CANONICAL_TO_AGENT_PLUGINS_EVENT_NAMES: Record<string, string> = {
+  sessionStart: "SessionStart",
+  beforeSubmitPrompt: "UserPromptSubmit",
+  preToolUse: "PreToolUse",
+  postToolUse: "PostToolUse",
+  stop: "Stop",
+} satisfies Partial<Record<HookEvent, string>>;
+
+/** Hook events of the portable `hooks.json` of an Agent Plugins 1.1.0 plugin. */
+export const AGENT_PLUGINS_HOOK_EVENTS: readonly HookEvent[] = eventsOf(
+  CANONICAL_TO_AGENT_PLUGINS_EVENT_NAMES,
+);
+
+/** Map Agent Plugins event names to canonical camelCase. */
+export const AGENT_PLUGINS_TO_CANONICAL_EVENT_NAMES: Record<string, string> = invertRecord(
+  CANONICAL_TO_AGENT_PLUGINS_EVENT_NAMES,
 );
 
 /**

@@ -8,10 +8,10 @@ export const ANTIGRAVITY_HOOK_ADAPTER_FILE_NAME = "rulesync-antigravity-hook.mjs
 export const ANTIGRAVITY_HOOK_DENY_FILE_NAME = "rulesync-antigravity-hook-deny.json";
 
 /** Tells a generated adapter from a user's own file of the same name. */
-const ADAPTER_MARKER = "rulesync-owned: antigravity-hooks";
+export const ADAPTER_MARKER = "rulesync-owned: antigravity-hooks";
 
 /** Starts the deny reply, and tells its generated file from a user's. */
-const NOT_RUN_REASON = "Rulesync hook adapter did not run";
+export const NOT_RUN_REASON = "Rulesync hook adapter did not run";
 
 const DENY_REASON = `${NOT_RUN_REASON}. Check that Antigravity finds Node.js on its PATH and run rulesync generate again.`;
 
@@ -26,7 +26,7 @@ export function isGeneratedAntigravityHookFile(fileContent: string): boolean {
 }
 
 /** Antigravity's documented default `timeout`, in seconds. */
-const DEFAULT_TIMEOUT_SECONDS = 30;
+export const DEFAULT_TIMEOUT_SECONDS = 30;
 
 /** Just under the longest delay `setTimeout` can wait (2,147,483 seconds). */
 const MAX_TIMEOUT_SECONDS = 2_147_000;
@@ -36,7 +36,7 @@ const MAX_TIMEOUT_SECONDS = 2_147_000;
  * the call through when its timeout passes, so the adapter has to notice a
  * command that takes too long, and answer, before Antigravity gives up on it.
  */
-const TIMEOUT_MARGIN_SECONDS = 5;
+export const TIMEOUT_MARGIN_SECONDS = 5;
 
 /**
  * Run when the adapter cannot start or crashes: Antigravity ignores a hook that
@@ -66,7 +66,7 @@ export type AdaptedHook = {
  * an option, since the line runs in `sh` on macOS and Linux and in `cmd.exe` on
  * Windows, which quote differently. A lone `+` is the empty word.
  */
-function encodeWord(word: string): string {
+export function encodeWord(word: string): string {
   if (word === "") return "+";
   return Array.from(Buffer.from(word, "utf8"), (byte) => {
     const char = String.fromCharCode(byte);
@@ -76,7 +76,7 @@ function encodeWord(word: string): string {
   }).join("");
 }
 
-function decodeWord(encoded: string): string {
+export function decodeWord(encoded: string): string {
   return encoded === "+" ? "" : decodeURIComponent(encoded.replaceAll("+", "%"));
 }
 
@@ -206,11 +206,21 @@ export function generateAntigravityHookAdapter({
     "",
     ...buildStripTextLines(),
     "",
-    ADAPTER_BODY,
+    [
+      NATIVE_HEAD,
+      TOOL_CALL_TRANSLATION,
+      NATIVE_DIRECTORIES,
+      ANSWER_TRANSLATION,
+      NATIVE_ANSWERS,
+      STOP_ANSWER,
+      NATIVE_MAIN,
+    ]
+      .join("")
+      .trimStart(),
   ].join("\n");
 }
 
-const ADAPTER_BODY = `
+const NATIVE_HEAD = `
 const [event, scope, timeoutText, failClosed, form, ...encodedWords] = process.argv.slice(2);
 const seconds = timeoutText === "-" ? ${DEFAULT_TIMEOUT_SECONDS} : Math.min(Number(timeoutText), ${MAX_TIMEOUT_SECONDS});
 
@@ -235,7 +245,10 @@ process.on("unhandledRejection", (error) => fail(toBlockReason(error)));
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   process.on(signal, () => fail("Hook command was cancelled."));
 }
+`;
 
+/** From here on, `payload` has the fields of Antigravity's native hook payload. */
+export const TOOL_CALL_TRANSLATION = `
 function isObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -367,7 +380,9 @@ function claudePayload(payload, cwd) {
   if (event === "Stop") input.stop_hook_active = payload.continuationActive === true;
   return input;
 }
+`;
 
+const NATIVE_DIRECTORIES = `
 function realPath(path) {
   try {
     return realpathSync(path);
@@ -396,7 +411,9 @@ function workingDirectory(words, projectDir) {
   const climbs = words.some((word) => ${PARENT_PATH_PATTERN.toString()}.test(word));
   return scope === "project" && !climbs ? projectDir : process.cwd();
 }
+`;
 
+export const ANSWER_TRANSLATION = `
 function parseOutput(stdout) {
   try {
     const parsed = JSON.parse(stdout);
@@ -454,7 +471,9 @@ function preToolUseAnswer(output) {
   if (specific.permissionDecision !== undefined || output.decision === "approve") return {};
   return pick(output, ["decision", "reason", "overwrite", "permissionOverrides"]);
 }
+`;
 
+const NATIVE_ANSWERS = `
 function postToolUseAnswer(output, blockReason, payload) {
   const added = [];
   const feedback = blockReason || (output?.decision === "block" ? reasonText(output.reason) : "");
@@ -475,7 +494,9 @@ function sessionStartAnswer(output, stdout) {
   const context = contextText(output ? output.hookSpecificOutput?.additionalContext : stdout);
   return context ? { injectSteps: [{ systemMessage: { systemMessage: context } }] } : {};
 }
+`;
 
+export const STOP_ANSWER = `
 function stopAnswer(output, blockReason, payload) {
   if (output?.decision === "continue") return pick(output, ["decision", "reason"]);
   if (output?.continue === false) return {};
@@ -490,7 +511,9 @@ function stopAnswer(output, blockReason, payload) {
   }
   return { decision: "continue", reason: "Stop hook feedback:\\n" + reason };
 }
+`;
 
+const NATIVE_MAIN = `
 async function main() {
   const payload = JSON.parse(await readStdin());
   if (!isObject(payload)) throw new Error("Antigravity sent no hook payload.");
@@ -537,4 +560,4 @@ async function main() {
 // Also covers a payload that never ends.
 setTimeout(() => fail("Hook timed out."), (seconds + 2) * 1000).unref();
 main().catch((error) => fail(toBlockReason(error)));
-`.trimStart();
+`;

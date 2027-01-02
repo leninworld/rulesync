@@ -209,11 +209,40 @@ The `convert` command does not accept packaging targets because it has no separa
 | `commandcode-plugin` | —                         | `mcp.json`         | —                                  | —                                      | `skills/*/SKILL.md` | —                                     |
 | `codexcli-plugin`    | —                         | `mcp.json`         | —                                  | —                                      | `skills/*/SKILL.md` | `hooks/hooks.json`                    |
 
+The `antigravity-plugin` row is the native format; for the Agent Plugins one see [below](#antigravity-plugins-in-the-agent-plugins-format).
+
 `claudecode-plugin` also writes [workflows](https://code.claude.com/docs/en/workflows#distribute-a-workflow-in-a-plugin) to `workflows/*.js`, copied verbatim from `.rulesync/workflows/` (see [File formats](../reference/file-formats.md#rulesyncworkflowsjs)).
 
 Claude-specific frontmatter and hook overrides continue to use the `claudecode` sections in Rulesync source files. Antigravity plugin output uses the `antigravity-ide` conversion model and override sections because its plugin components follow the Antigravity IDE format. The one difference is the root rule: it is written to `rules/AGENTS.md` with `trigger: always_on` frontmatter, because Antigravity requires a valid `trigger` on every `.md` file in a `rules/` directory and `agy plugin validate` reports a rule without one as an error (CLI [1.4.1](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.4.1)). Import accepts `rules/AGENTS.md` with or without that frontmatter and keeps only its body.
 
-Rulesync writes Antigravity's native plugin format: the `plugin.json` stub above has no `$schema`, MCP servers go to `mcp_config.json`, and hooks go to the native `hooks.json` (the six events of the [hooks docs](https://antigravity.google/docs/hooks)), together with the hook adapter `rulesync-antigravity-hook.mjs` and `rulesync-antigravity-hook-deny.json` that shared hooks run through, so ship all three files. A plugin hook runs from the plugin root. Antigravity also loads plugins in the [Agent Plugins 1.1.0](https://antigravity.google/docs/build-plugins#portable-hooks-hooksjson-110) format (App 2.39.0+, CLI [1.6.1](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.6.1)+), whose portable `hooks.json` is the only place Antigravity runs a prompt-submit hook (`UserPromptSubmit`). That format is chosen for the whole plugin by the `$schema` in `plugin.json`, and it has no matchers, no model-invocation events, no per-hook timeouts and no shell command strings, so Rulesync does not write it. A `beforeSubmitPrompt` hook is therefore skipped for `antigravity-plugin`, with a warning that names the portable format; to ship one, author the plugin's `plugin.json`, `mcp.json` and portable `hooks.json` by hand. Leave `hooks` out of the `antigravity-plugin` features, because the native and the portable file share the path `hooks.json` at the plugin root, so `generate` would overwrite the hand-written portable file; leave `mcp` out too, since a 1.1.0 plugin declares its servers in `mcp.json`, not in the native `mcp_config.json`. The Build plugins page documents `skills/<name>/SKILL.md` and the `com.google.antigravity/` overlay for Agent Plugins packages, but not whether such a plugin reads the root `rules/` and `agents/` directories Rulesync writes, so do not rely on generated rules or subagents there.
+By default Rulesync writes Antigravity's native plugin format: the `plugin.json` stub above has no `$schema`, MCP servers go to `mcp_config.json`, and hooks go to the native `hooks.json` (the six events of the [hooks docs](https://antigravity.google/docs/hooks)), together with the hook adapter `rulesync-antigravity-hook.mjs` and `rulesync-antigravity-hook-deny.json` that shared hooks run through, so ship all three files. A plugin hook runs from the plugin root. A `beforeSubmitPrompt` hook is skipped there, with a warning, because the native `hooks.json` has no such event.
+
+### Antigravity plugins in the Agent Plugins format
+
+Antigravity also loads plugins in the portable [Agent Plugins 1.1.0](https://antigravity.google/docs/build-plugins#portable-hooks-hooksjson-110) format (App 2.39.0+, CLI [1.6.1](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.6.1)+), whose `hooks.json` is the only place it runs a prompt-submit hook. Set `pluginFormat` in the options of any one feature of `antigravity-plugin` to write that format; it applies to the whole plugin, because Antigravity picks the format per plugin from the `$schema` in `plugin.json`:
+
+```jsonc
+{
+  "outputRoots": ["./plugins/review-tools"],
+  "targets": {
+    "antigravity-plugin": {
+      "mcp": true,
+      "skills": true,
+      "hooks": { "pluginFormat": "agent-plugins" }, // default: "native"
+    },
+  },
+}
+```
+
+- **Manifest.** `generate` creates `plugin.json` with the 1.1.0 `$schema` and a `name`. The format has no manifest in `.antigravity-plugin/`.
+- **MCP servers** go to `mcp.json`, and the fields only Antigravity has (`authProviderType`, `oauth`, `enabledTools`, `disabledTools`, `timeout` as `timeoutSeconds`, and `disabled`) to the overlay `com.google.antigravity/mcp_config.json`. Only `stdio` and Streamable HTTP servers are written; an SSE server and any other field are skipped with a warning. Only `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` are filled in, and only in `args`, `env` values and `cwd`, so another `${VAR}` is warned about.
+- **Hooks** on `sessionStart`, `beforeSubmitPrompt`, `preToolUse`, `postToolUse` and `stop` go to the portable `hooks.json` and run through the generated `rulesync-antigravity-hook.mjs`, so ship it and `rulesync-antigravity-hook-deny.json` with the plugin (see [File formats](../reference/file-formats.md#rulesynchooksjsonc)). Hooks on other events are skipped with a warning.
+- **Skills** go to `skills/<name>/SKILL.md`, as in the native format.
+- **Rules and subagents** are skipped with a warning, because Antigravity does not document that a plugin of this format reads `rules/` and `agents/`.
+
+To switch a plugin from one format to the other, set the option, delete `plugin.json` (or give it the `$schema` of the new format by hand) and run `generate --delete`. Until then `generate` stops before it writes anything, because Rulesync does not rewrite a manifest and Antigravity would read the new files with the wrong loader. `--delete` removes what the other format left behind only when the file is exactly what Rulesync would generate there now; any other file is kept and reported. Switch before you edit the sources, so that the old files still match.
+
+Import reads the format from `plugin.json`, whatever the option says. MCP servers come back from `mcp.json` and the overlay, hooks that run through the adapter as shared hooks, and any other hook in the `antigravity-plugin` override block.
 
 ## AugmentCode plugins
 

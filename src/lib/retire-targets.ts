@@ -11,6 +11,7 @@ import { ModelsProcessor } from "../features/models/models-processor.js";
 import { PermissionsProcessor } from "../features/permissions/permissions-processor.js";
 import { RulesProcessor } from "../features/rules/rules-processor.js";
 import { toolRuleFactories } from "../features/rules/tool-rule-factories.js";
+import { detectAntigravityPluginFormat } from "../features/shared/antigravity-plugin-format.js";
 import { PreservedSkillNames } from "../features/skills/preserved-skill-names.js";
 import { SkillsProcessor } from "../features/skills/skills-processor.js";
 import { SubagentsProcessor } from "../features/subagents/subagents-processor.js";
@@ -311,7 +312,10 @@ export function scheduleRetiredTargetSweeps({
           const processor = spec.create(params, config);
           const unownedPaths = new Set(spec.unownedPaths?.(params));
           featurePlan.defer({
-            sweep: () => sweepFiles({ processor, sweepPlan, unownedPaths }),
+            sweep: async () =>
+              (await isNeverWritten({ toolTarget, feature, outputRoot }))
+                ? false
+                : sweepFiles({ processor, sweepPlan, unownedPaths }),
             reportDeleted: () => processor.getRemovedPaths(),
             // A root rule file kept for its hand-written content is rewritten.
             reportWritten: () => processor.getSweepWrites(),
@@ -350,6 +354,27 @@ export function scheduleRetiredTargetSweeps({
       }
     }
   }
+}
+
+/**
+ * Whether the plugin at `outputRoot` is in the Agent Plugins format, for which
+ * `antigravity-plugin` writes no rules and subagents: the files there are the
+ * user's.
+ */
+async function isNeverWritten({
+  toolTarget,
+  feature,
+  outputRoot,
+}: {
+  toolTarget: ToolTarget;
+  feature: Feature;
+  outputRoot: string;
+}): Promise<boolean> {
+  return (
+    toolTarget === "antigravity-plugin" &&
+    (feature === "rules" || feature === "subagents") &&
+    (await detectAntigravityPluginFormat(outputRoot)) === "agent-plugins"
+  );
 }
 
 async function sweepFiles({

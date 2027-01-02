@@ -384,17 +384,18 @@ Priority is **more specific wins**:
 
 The current per-feature options are:
 
-| Target       | Feature  | Option                 | Values                                                                                                                                  | Default       |
-| ------------ | -------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `claudecode` | `rules`  | `ruleDiscoveryMode`    | `"none"` / `"explicit"`                                                                                                                 | tool default  |
-| any          | `rules`  | `includeLocalRoot`     | `true` / `false` (when `false`, `localRoot` rules are skipped for this target)                                                          | `true`        |
-| any          | `rules`  | `include`              | Array of rule names (when set, the target receives only the named rules; see [Selecting rules per target](#selecting-rules-per-target)) | every rule    |
-| `claudecode` | `rules`  | `includeRoot`          | `true` / `false` (when `false`, project `CLAUDE.md` and `CLAUDE.local.md` are skipped; leftovers are removed only with `delete`)        | `true`        |
-| `claudecode` | `ignore` | `fileMode`             | `"shared"` (settings.json) / `"local"` (settings.local.json)                                                                            | `"shared"`    |
-| `opencode`   | `mcp`    | `configShape`          | `"v1"` (flat `mcp.<name>` map with `enabled`) / `"v2"` (OpenCode V2 `mcp.servers.<name>` envelope with `disabled`)                      | `"v2"`        |
-| `opencodev1` | `mcp`    | `configShape`          | `"v1"` / `"v2"` (as for `opencode`; OpenCode 1.x reads both since v1.18.24)                                                             | `"v1"`        |
-| `dsh`        | `mcp`    | `rowKind`              | `"client"` (`dsh-mcp-client` rows) / `"server"` (`dsh-mcp-manager/server` rows, which the Connectors page lists)                        | `"client"`    |
-| any          | any      | `gitignoreDestination` | `"gitignore"` / `"gitattributes"` / `"gitexclude"`                                                                                      | `"gitignore"` |
+| Target               | Feature  | Option                 | Values                                                                                                                                                                                       | Default       |
+| -------------------- | -------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `claudecode`         | `rules`  | `ruleDiscoveryMode`    | `"none"` / `"explicit"`                                                                                                                                                                      | tool default  |
+| any                  | `rules`  | `includeLocalRoot`     | `true` / `false` (when `false`, `localRoot` rules are skipped for this target)                                                                                                               | `true`        |
+| any                  | `rules`  | `include`              | Array of rule names (when set, the target receives only the named rules; see [Selecting rules per target](#selecting-rules-per-target))                                                      | every rule    |
+| `claudecode`         | `rules`  | `includeRoot`          | `true` / `false` (when `false`, project `CLAUDE.md` and `CLAUDE.local.md` are skipped; leftovers are removed only with `delete`)                                                             | `true`        |
+| `claudecode`         | `ignore` | `fileMode`             | `"shared"` (settings.json) / `"local"` (settings.local.json)                                                                                                                                 | `"shared"`    |
+| `opencode`           | `mcp`    | `configShape`          | `"v1"` (flat `mcp.<name>` map with `enabled`) / `"v2"` (OpenCode V2 `mcp.servers.<name>` envelope with `disabled`)                                                                           | `"v2"`        |
+| `opencodev1`         | `mcp`    | `configShape`          | `"v1"` / `"v2"` (as for `opencode`; OpenCode 1.x reads both since v1.18.24)                                                                                                                  | `"v1"`        |
+| `dsh`                | `mcp`    | `rowKind`              | `"client"` (`dsh-mcp-client` rows) / `"server"` (`dsh-mcp-manager/server` rows, which the Connectors page lists)                                                                             | `"client"`    |
+| `antigravity-plugin` | any      | `pluginFormat`         | `"native"` / `"agent-plugins"` (the whole plugin in the portable [Agent Plugins 1.1.0 format](./plugin-packaging.md#antigravity-plugins-in-the-agent-plugins-format); kept with `--targets`) | `"native"`    |
+| any                  | any      | `gitignoreDestination` | `"gitignore"` / `"gitattributes"` / `"gitexclude"`                                                                                                                                           | `"gitignore"` |
 
 See [`docs/reference/file-formats.md`](../reference/file-formats.md#where-ignore-patterns-are-written-per-tool)
 for the rationale behind the Claude Code default and when to switch to
@@ -440,9 +441,10 @@ belongs to the upstream repository and is rewritten by the next
   project and [global mode](./global-mode.md); in global mode the target must
   support non-root rules globally for them to be written, as without the
   option.
-- **It survives `--targets`.** Other per-feature options are dropped when
-  `--targets` on the command line replaces the object form of `targets`, but
-  `include` is always read from the configuration file, so
+- **It survives `--targets`.** Other per-feature options (except
+  `pluginFormat`) are dropped when `--targets` on the command line replaces the
+  object form of `targets`, but `include` is always read from the configuration
+  file, so
   `rulesync generate --targets antigravity-cli` still writes only the selected
   rules.
 - **Targets that share a root file share its contents.** When several targets
