@@ -239,7 +239,7 @@ export abstract class RulesyncSourceConsumer {
         this.logger,
         `Skipped source-installed ${kind} ${quoteForLog(toPosixPath(sourcePath))}: ${reason}. ` +
           (outputRetentionNote ??
-            `A file generated from it alone is kept, as 'delete' removes no generated ${kind}s while it is left out; a file that combines several sources is written without it.`) +
+            `A file generated from it alone is kept, as 'delete' removes no generated ${kind}s while it is left out; a file that combines several sources is written without it, or kept as it is when no other source is left.`) +
           ` Fix it in the source, or copy it into .rulesync/${kind}s/ and fix it there.`,
       );
       return undefined;
