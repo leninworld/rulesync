@@ -26,6 +26,9 @@ const CLIENT_TIMEOUT_SECONDS = 30;
 /** The longest a command can take while the adapter can still answer for it. */
 export const MAX_PORTABLE_TIMEOUT_SECONDS = CLIENT_TIMEOUT_SECONDS - TIMEOUT_MARGIN_SECONDS;
 
+/** How long the adapter tries one matcher; at most two are tried for a call. */
+const MATCHER_TIMEOUT_MS = 1000;
+
 /** The events whose answer can stop something, so a failed hook there denies. */
 const DENYING_EVENTS = ["PreToolUse", "UserPromptSubmit"] as const;
 
@@ -105,6 +108,10 @@ export function unwrapPortableAntigravityHook(
   }
 }
 
+const DENY_FALLBACK_SCRIPT_START =
+  `cat >/dev/null; node ./${ANTIGRAVITY_HOOK_ADAPTER_FILE_NAME} probe >/dev/null 2>&1` +
+  ` || cat ./${ANTIGRAVITY_HOOK_DENY_FILE_NAME} 2>/dev/null || printf '`;
+
 /**
  * Denies when the adapter cannot run (no Node.js on the `PATH`, a missing
  * file): the client ignores a handler it cannot start, and any deny among the
@@ -112,20 +119,22 @@ export function unwrapPortableAntigravityHook(
  */
 export const PORTABLE_DENY_FALLBACK: Readonly<PortableHookHandler> = {
   command: "sh",
-  args: [
-    "-c",
-    `cat >/dev/null; node ./${ANTIGRAVITY_HOOK_ADAPTER_FILE_NAME} probe >/dev/null 2>&1` +
-      ` || cat ./${ANTIGRAVITY_HOOK_DENY_FILE_NAME} 2>/dev/null` +
-      ` || printf '{"decision":"deny","reason":"${NOT_RUN_REASON}"}'`,
-  ],
+  args: ["-c", `${DENY_FALLBACK_SCRIPT_START}{"decision":"deny","reason":"${NOT_RUN_REASON}"}'`],
 };
 
-/** Whether an imported handler is {@link PORTABLE_DENY_FALLBACK}, of this version or another. */
-export function isPortableDenyFallback(handler: Readonly<Record<string, unknown>>): boolean {
+/** Whether an imported handler is {@link PORTABLE_DENY_FALLBACK}, whatever its reason text. */
+export function isPortableDenyFallback({
+  command,
+  args,
+}: Readonly<Record<string, unknown>>): boolean {
+  if (command !== "sh" || !isStringArray(args) || args.length !== 2 || args[0] !== "-c") {
+    return false;
+  }
+  const script = args[1] ?? "";
+  // The whole script: a longer one may run a guard of its own.
   return (
-    handler.command === "sh" &&
-    isStringArray(handler.args) &&
-    handler.args.some((arg) => arg.includes(`./${ANTIGRAVITY_HOOK_ADAPTER_FILE_NAME} probe`))
+    script.startsWith(DENY_FALLBACK_SCRIPT_START) &&
+    /^[^']*'$/.test(script.slice(DENY_FALLBACK_SCRIPT_START.length))
   );
 }
 
@@ -157,6 +166,7 @@ export function generatePortableAntigravityHookAdapter({
     'import { homedir } from "node:os";',
     'import { basename, join, resolve } from "node:path";',
     'import { fileURLToPath } from "node:url";',
+    'import { runInNewContext } from "node:vm";',
     "",
     `const TOOL_NAMES = ${JSON.stringify(toolNames)};`,
     "",
@@ -245,7 +255,10 @@ function pluginName() {
 function isMatched({ name, args }) {
   const matcher = decodeWord(matcherWord);
   if (matcher === "" || matcher === "*" || typeof name !== "string") return true;
-  const matches = (pattern, names) => names.some((candidate) => new RegExp(pattern).test(candidate));
+  // With a time limit: an expression that backtracks for too long would block this
+  // script until the client gives up on it and lets the call through.
+  const matches = (pattern, names) =>
+    runInNewContext("names.some((name) => new RegExp(pattern).test(name))", { pattern, names }, { timeout: ${MATCHER_TIMEOUT_MS} });
   // Antigravity puts the plugin's name before the name of a server it bundles.
   const prefix = pluginName() + "_";
   const withoutPlugin = (server) => (server.startsWith(prefix) ? [server, server.slice(prefix.length)] : [server]);

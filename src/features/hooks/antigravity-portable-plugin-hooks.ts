@@ -157,7 +157,7 @@ function toNativeHandler({
   eventName: string;
   definition: HookDefinition;
 }): PortableHookHandler {
-  const { command, args, matcher, extensions } = definition as HookDefinition & {
+  const { command, args, matcher, failClosed, extensions } = definition as HookDefinition & {
     extensions?: unknown;
   };
   const describe = (problem: string): Error =>
@@ -175,6 +175,11 @@ function toNativeHandler({
   }
   if (matcher !== undefined && matcher !== "" && matcher !== "*") {
     throw describe(`has a matcher, which an Agent Plugins hook cannot have`);
+  }
+  if (failClosed === true) {
+    throw describe(
+      `sets "failClosed", but Antigravity lets the call through when an Agent Plugins hook fails`,
+    );
   }
   return {
     command,

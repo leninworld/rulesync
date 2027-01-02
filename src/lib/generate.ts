@@ -1604,7 +1604,7 @@ async function generateInWriteLandingScope(params: {
 
   // Queued last so every claim of this run is registered before a retired
   // target's outputs are compared against them.
-  scheduleRetiredTargetSweeps({
+  await scheduleRetiredTargetSweeps({
     config,
     logger,
     sweepPlan,

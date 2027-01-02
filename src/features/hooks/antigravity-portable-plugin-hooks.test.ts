@@ -129,6 +129,7 @@ describe("AntigravityPortablePluginHooks", () => {
       ["a command line", { command: "node guard.mjs" }, "not a bare executable name"],
       ["a path out of the plugin", { command: "./../guard" }, "not a bare executable name"],
       ["a matcher", { command: "guard", matcher: "Bash" }, "has a matcher"],
+      ["failClosed", { command: "guard", failClosed: true }, 'sets "failClosed"'],
     ])("refuses %s in the antigravity-plugin block", async (_name, hook, message) => {
       await expect(
         generate({ hooks: {}, "antigravity-plugin": { hooks: { preToolUse: [hook] } } }),
@@ -188,6 +189,20 @@ describe("AntigravityPortablePluginHooks", () => {
       expect(await generate(imported)).toEqual({
         PreToolUse: [...(before.PreToolUse ?? []), handler],
       });
+    });
+
+    it("keeps a handler that only resembles the deny fallback", async () => {
+      const script = "./guard.sh; node ./rulesync-antigravity-hook.mjs probe";
+      const handler = { command: "sh", args: ["-c", script] };
+      await writeFileContent(
+        join(testDir, "hooks.json"),
+        JSON.stringify({ $schema: SCHEMA, hooks: { PreToolUse: [handler] } }),
+      );
+
+      const imported = await importHooks();
+      expect(imported["antigravity-plugin"].hooks.preToolUse).toEqual([
+        { type: "command", ...handler },
+      ]);
     });
 
     it("reports a hooks.json Antigravity would not load", async () => {
@@ -258,6 +273,16 @@ describe("AntigravityPortablePluginHooks", () => {
     });
 
     const DENY = { command: "echo no >&2; exit 2" };
+
+    it("denies when the matcher backtracks for too long", async () => {
+      const answer = await runHook(
+        "preToolUse",
+        { ...DENY, matcher: "^(a+)+$|^x" },
+        { ...bash("ls"), tool_name: `${"a".repeat(60)}!` },
+      );
+
+      expect(answer).toMatchObject({ decision: "deny" });
+    });
 
     it.each([
       ["Bash", "run_command", { CommandLine: "x" }, true],
