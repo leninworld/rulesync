@@ -1398,6 +1398,61 @@ describe("RulesProcessor", () => {
       ]);
     });
 
+    it("leaves a link to Cline's workflows/ to the commands import", async () => {
+      await writeFileContent(join(testDir, CLINERULES_DIR, "workflows", "run.md"), "# Workflow");
+      await writeFileContent(join(testDir, CLINERULES_DIR, "shared", "note.md"), "# Note");
+      await symlink(
+        join(testDir, CLINERULES_DIR, "workflows"),
+        join(testDir, CLINERULES_DIR, "team"),
+        "dir",
+      );
+      const processor = new RulesProcessor({
+        outputRoot: testDir,
+        toolTarget: "cline",
+        logger: createMockLogger(),
+      });
+
+      const files = await processor.loadToolFiles();
+
+      expect(files.map((file) => toPosixPath(file.getRelativeFilePath()))).toEqual([
+        "shared/note.md",
+      ]);
+    });
+
+    it("imports a linked directory that workflows links to as well", async () => {
+      const rulesDir = join(testDir, CLINERULES_DIR);
+      await ensureDir(rulesDir);
+      await writeFileContent(join(testDir, "shared", "note.md"), "# Rule");
+      await symlink(join(testDir, "shared"), join(rulesDir, "workflows"), "dir");
+      await symlink(join(testDir, "shared"), join(rulesDir, "team"), "dir");
+      const processor = new RulesProcessor({ logger, outputRoot: testDir, toolTarget: "cline" });
+
+      const files = await processor.loadToolFiles();
+
+      expect(files.map((file) => toPosixPath(file.getRelativeFilePath()))).toEqual([
+        "team/note.md",
+      ]);
+    });
+
+    it("imports the other rules beside links that lead nowhere or to skills/", async () => {
+      const rulesDir = join(testDir, CLINERULES_DIR);
+      await writeFileContent(join(rulesDir, "n.md"), "# Rule");
+      await writeFileContent(join(rulesDir, "skills", "kept.md"), "# Rule");
+      await writeFileContent(join(testDir, "real", "a.md"), "# Rule");
+      await symlink(join(rulesDir, "workflows"), join(rulesDir, "workflows"), "dir");
+      await symlink(join(rulesDir, "skills"), join(rulesDir, "linked"), "dir");
+      await symlink(join(testDir, "real"), join(rulesDir, "team"), "dir");
+      const processor = new RulesProcessor({ logger, outputRoot: testDir, toolTarget: "cline" });
+
+      const files = await processor.loadToolFiles();
+
+      expect(files.map((file) => toPosixPath(file.getRelativeFilePath())).toSorted()).toEqual([
+        "linked/kept.md",
+        "n.md",
+        "team/a.md",
+      ]);
+    });
+
     it("excludes a Cline Workflows/ only where it is the same directory", async () => {
       await writeFileContent(join(testDir, CLINERULES_DIR, "Workflows", "run.md"), "# Workflow");
       const isSameDir = await fileExists(join(testDir, CLINE_COMMANDS_DIR_PATH, "run.md"));
