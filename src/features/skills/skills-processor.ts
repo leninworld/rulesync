@@ -1871,10 +1871,16 @@ export class SkillsProcessor extends DirFeatureProcessor {
             logger: this.logger,
             message: `Cannot tell which ${this.toolTarget} skills were generated from commands`,
             reason: stripControlCharacters(formatError(error)),
+            // It names the commands directory; a skill or config read before is fine.
+            filePath: null,
           });
           undecidedDirNames.push(dirName);
           // Nor may a copy from a lower-precedence root be imported in its place.
-          claimedSkillNames.claim({ identity: dirName, source: relativeDirPath });
+          const dir = { outputRoot: rootOutputRoot, relativeDirPath, dirName };
+          const identities = await this.listImportIdentities({ factory, dir });
+          identities.forEach((identity) =>
+            claimedSkillNames.claim({ identity, source: relativeDirPath }),
+          );
           continue;
         }
         if (ownership.kind === "skill") {
@@ -2315,6 +2321,24 @@ export class SkillsProcessor extends DirFeatureProcessor {
     params: Parameters<SkillsProcessor["findSkillDirOwner"]>[0],
   ): Promise<boolean> {
     return (await this.findSkillDirOwner(params)).feature === "skills";
+  }
+
+  /**
+   * The names an import could give the skill in `dir`: that of the directory and,
+   * where it differs (Kimi Code), that of the frontmatter.
+   */
+  private async listImportIdentities({
+    factory,
+    dir,
+  }: {
+    factory: ToolSkillFactory;
+    dir: { outputRoot: string; relativeDirPath: string; dirName: string };
+  }): Promise<Set<string>> {
+    const identity = await factory.class
+      .fromDir({ ...dir, global: this.global })
+      .then((skill) => skill.getImportIdentity())
+      .catch(() => dir.dirName);
+    return new Set([dir.dirName, identity]);
   }
 
   /** {@link isOwnedSkillDir}, with the commands that claim a directory of another feature. */

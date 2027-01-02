@@ -596,10 +596,10 @@ export class RulesProcessor extends FeatureProcessor {
   private appendedLocalRootBody: string | undefined;
   /** The source path of every loaded rule that was fetched from a source (`.curated/`). */
   private readonly curatedRulePaths = new WeakMap<RulesyncRule, string>();
-  private unreadableSourceFilePaths = new Set<string>();
+  private skippedSourceOutputPaths = new Set<string>();
 
-  override listUnreadableSourceFilePaths(): string[] {
-    return [...this.unreadableSourceFilePaths];
+  override listSkippedSourceOutputPaths(): string[] {
+    return [...this.skippedSourceOutputPaths];
   }
 
   /** The selection names of the fetched rules that would not load (see `loadFetchedSource`). */
@@ -2037,7 +2037,7 @@ below, in addition to the built-in functions.`;
     recordSkippedOutputs,
   }: { recordSkippedOutputs?: boolean } = {}): Promise<RulesyncFile[]> {
     const skippedOutputs = new Set<string>();
-    this.unreadableSourceFilePaths = skippedOutputs;
+    this.skippedSourceOutputPaths = skippedOutputs;
     const factory = this.getFactory(this.toolTarget);
 
     const mergedRules = await this.loadMergedRulesyncRules();
