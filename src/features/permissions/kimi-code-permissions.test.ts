@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createMockLogger } from "../../test-utils/mock-logger.js";
 import { fallbackLogger } from "../../utils/logger.js";
 import { KimiCodePermissions } from "./kimi-code-permissions.js";
+import { mergeImportedJson } from "./permissions-import-merge.js";
 import { RulesyncPermissions } from "./rulesync-permissions.js";
 
 function rulesyncPermissions(json: Record<string, unknown>): RulesyncPermissions {
@@ -1097,7 +1098,7 @@ describe("KimiCodePermissions project scope (.kimi-code/local.toml)", () => {
       claudecode: { permission: { read: { "*": "allow" } } },
     };
 
-    const merged = RulesyncPermissions.mergeImportedJson({
+    const merged = mergeImportedJson({
       existing,
       imported: JSON.parse(projectImport.toRulesyncPermissions().getFileContent()),
       toolTarget: "kimi-code",
@@ -1125,7 +1126,7 @@ describe("KimiCodePermissions project scope (.kimi-code/local.toml)", () => {
       fileContent: '[workspace]\nadditional_dir = ["/tmp/shared"]\n',
       global: false,
     });
-    const withGuard = RulesyncPermissions.mergeImportedJson({
+    const withGuard = mergeImportedJson({
       existing: {
         permission: {},
         "kimi-code": {
@@ -1142,7 +1143,7 @@ describe("KimiCodePermissions project scope (.kimi-code/local.toml)", () => {
       "kimi-code": { dangerousCommandGuard: false },
     });
 
-    const rulesOnly = RulesyncPermissions.mergeImportedJson({
+    const rulesOnly = mergeImportedJson({
       existing: {
         permission: {},
         "kimi-code": {
@@ -1165,7 +1166,7 @@ describe("KimiCodePermissions project scope (.kimi-code/local.toml)", () => {
     });
     for (const existing of [{ permission: {} }, { permission: {}, "kimi-code": {} }]) {
       expect(
-        RulesyncPermissions.mergeImportedJson({
+        mergeImportedJson({
           existing,
           imported: JSON.parse(projectImport.toRulesyncPermissions().getFileContent()),
           toolTarget: "kimi-code",
@@ -1188,7 +1189,7 @@ describe("KimiCodePermissions project scope (.kimi-code/local.toml)", () => {
       }),
     ).toEqual({});
     expect(
-      RulesyncPermissions.mergeImportedJson({
+      mergeImportedJson({
         existing: {
           permission: {},
           "kimi-code": { dangerousCommandGuard: false, defaultPermissionMode: "yolo" },
