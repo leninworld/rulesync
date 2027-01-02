@@ -106,11 +106,17 @@ function isWrittenAsPlainKey(key: string, frontmatter: Record<string, unknown>):
   );
 }
 
-function checkMisreadKeys(
-  frontmatter: Record<string, unknown>,
-  relativeFilePath: string,
-  logger: Logger | undefined,
-): void {
+function checkMisreadKeys({
+  frontmatter,
+  relativeFilePath,
+  logger,
+}: {
+  frontmatter: Record<string, unknown>;
+  relativeFilePath: string;
+  logger: Logger | undefined;
+}): void {
+  /** The written keys that Letta Code reads as each key, in file order. */
+  const writtenKeys = new Map<string, string[]>();
   for (const key of Object.keys(frontmatter)) {
     // Letta Code splits at the first colon and skips a line that is indented or starts with it.
     if (key !== key.trimStart() || key.startsWith(":")) continue;
@@ -128,6 +134,16 @@ function checkMisreadKeys(
           : `Letta Code reads frontmatter key ${written} as ${read}.`),
     );
     if (clashes) delete frontmatter[key];
+    else writtenKeys.set(lettaKey, [...(writtenKeys.get(lettaKey) ?? []), key]);
+  }
+  for (const [lettaKey, keys] of writtenKeys) {
+    if (keys.length < 2) continue;
+    warnWithFallback(
+      logger,
+      `Letta Code subagent ${quoteForLog(relativeFilePath)}: Letta Code reads ` +
+        `${keys.map((key) => quoteValueForWarning(key)).join(", ")} as the same key ` +
+        `${quoteValueForWarning(lettaKey)}, so only the last one has an effect.`,
+    );
   }
 }
 
@@ -300,7 +316,11 @@ export class LettacodeSubagent extends ToolSubagent {
       );
     }
 
-    checkMisreadKeys(lettacodeSubagentFrontmatter, rulesyncSubagent.getRelativeFilePath(), logger);
+    checkMisreadKeys({
+      frontmatter: lettacodeSubagentFrontmatter,
+      relativeFilePath: rulesyncSubagent.getRelativeFilePath(),
+      logger,
+    });
     const paths = this.getSettablePaths({ global });
 
     return new LettacodeSubagent({

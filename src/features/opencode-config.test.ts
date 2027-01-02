@@ -114,6 +114,29 @@ describe("opencode-config", () => {
       expect(await warn({ tool: "kilo" })).toEqual([]);
     });
 
+    it.each([
+      { s: {} },
+      { servers: { s: {} } },
+      { timeout: 5000 },
+      { timeout: { catalog: 5000 } },
+      { servers: {}, timeout: { catalog: 5000 } },
+    ])("does not name an mcp key without a server that could be imported: %j", async (mcp) => {
+      await writeFileContent(join(testDir, "opencode.json"), JSON.stringify({ mcp }));
+      await writeFileContent(join(testDir, "opencode.jsonc"), '{ "model": "a/b" }');
+
+      expect(await warn()).toEqual([]);
+    });
+
+    it.each([{ timeout: { type: "remote", url: "https://a.example" } }, { s: { command: ["a"] } }])(
+      "names an mcp key with the server %j",
+      async (mcp) => {
+        await writeFileContent(join(testDir, "opencode.json"), JSON.stringify({ mcp }));
+        await writeFileContent(join(testDir, "opencode.jsonc"), '{ "model": "a/b" }');
+
+        expect(await warn()).toHaveLength(1);
+      },
+    );
+
     it("looks in the global directory and in MiMo Code's own", async () => {
       for (const file of [".config/opencode/opencode", ".mimocode/mimocode"]) {
         await writeFileContent(join(testDir, `${file}.json`), json);
@@ -249,7 +272,6 @@ describe("opencode-config", () => {
       await writeFileContent(
         join(testDir, "opencode.json"),
         JSON.stringify({
-          mcp: { s: {} },
           provider: { openrouter: { models: { "z-ai/glm-5": {} } } },
           command: { c: {} },
           agent: { reviewer: {} },
@@ -258,7 +280,7 @@ describe("opencode-config", () => {
       await writeFileContent(join(testDir, "opencode.jsonc"), '{ "model": "a/b" }');
 
       expect(await warn({ features: ["mcp", "models", "commands", "subagents"] })).toEqual([
-        expect.stringContaining('left out: "mcp", "provider", "command", "agent".'),
+        expect.stringContaining('left out: "provider", "command", "agent".'),
       ]);
     });
 

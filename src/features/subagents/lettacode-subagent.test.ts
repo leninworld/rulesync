@@ -150,6 +150,24 @@ describe("LettacodeSubagent", () => {
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
+  it("says that only the last of several keys read as one has an effect", () => {
+    const logger = createMockLogger();
+    LettacodeSubagent.fromRulesyncSubagent({
+      outputRoot: testDir,
+      relativeDirPath: agentsDir,
+      rulesyncSubagent: buildRulesyncSubagent({
+        name: "reviewer",
+        description: "Reviews code",
+        lettacode: { "tools:a": "Read", "tools:b": "Bash" },
+      }),
+      logger,
+    });
+
+    expect(vi.mocked(logger.warn).mock.calls.at(-1)?.[0]).toContain(
+      'reads "tools:a", "tools:b" as the same key "tools", so only the last one has an effect.',
+    );
+  });
+
   it("warns about plain misread keys it keeps without a plain, non-null clash", () => {
     const logger = createMockLogger();
     const subagent = LettacodeSubagent.fromRulesyncSubagent({
