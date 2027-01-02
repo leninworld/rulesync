@@ -111,14 +111,23 @@ describe("FactorydroidCheck", () => {
           relativeDirPath,
           relativeFilePath: SKILL_FILE_NAME,
           fileContent,
-        }).toRulesyncChecks();
+        });
       const section = (name: string, body: string) =>
         `<!-- rulesync:check:${name} -->\n## ${name}\n\n${body}\n\n`;
 
-      const merged = FactorydroidCheck.mergeImportedChecks([
-        ...load(GUIDELINES_DIR, section("same", "S.") + section("diff", "One.")),
-        ...load(SECURITY_DIR, section("same", "S.") + section("diff", "Two.") + section("x", "X.")),
-      ]);
+      const logger = createMockLogger();
+      const merged = FactorydroidCheck.importToolChecks({
+        toolChecks: [
+          load(GUIDELINES_DIR, section("same", "S.") + section("diff", "One.")),
+          load(SECURITY_DIR, section("same", "S.") + section("diff", "Two.") + section("x", "X.")),
+        ],
+        overwritesSources: true,
+        logger,
+      });
+
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('imported as "diff-security"'),
+      );
 
       expect(
         merged.map((check) => [
@@ -133,6 +142,47 @@ describe("FactorydroidCheck", () => {
         ["x.md", "X.", { review: "security" }],
       ]);
     });
+  });
+
+  it("imports only the hand-written file beside a generated one", async () => {
+    const [generated] = await generate([checkOf({ name: "a", body: "A." })]);
+    const handWritten = new FactorydroidCheck({
+      outputRoot: testDir,
+      relativeDirPath: SECURITY_DIR,
+      relativeFilePath: SKILL_FILE_NAME,
+      fileContent: "---\nname: security-review-guidelines\ndescription: Mine\n---\n\nOurs.\n",
+    });
+    const logger = createMockLogger();
+
+    const toolChecks = [generated!, handWritten];
+    const checks = FactorydroidCheck.importToolChecks({
+      toolChecks,
+      overwritesSources: true,
+      logger,
+    });
+
+    expect(checks.map((check) => check.getRelativeFilePath())).toEqual([
+      "security-review-guidelines.md",
+    ]);
+    expect(checks[0]!.getFrontmatter().factorydroid).toEqual({ review: "security" });
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(
+        'not importing ".factory/skills/review-guidelines/SKILL.md", which holds only checks',
+      ),
+    );
+    // A conversion overwrites no source, so it reads both.
+    expect(
+      FactorydroidCheck.importToolChecks({ toolChecks, overwritesSources: false, logger }),
+    ).toHaveLength(2);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("recognizes a generated file with a byte order mark", async () => {
+    const checks = [checkOf({ name: "a", body: "A." })];
+    const [file] = await generate(checks);
+    await writeGuidelines(`\uFEFF${file!.getFileContent()}`);
+
+    expect(await generate(checks)).toHaveLength(1);
   });
 
   it.each(["\n", "\r\n"])(

@@ -73,8 +73,13 @@ type ToolCheckFactory = {
       outputRoot: string;
       relativeDirPath: string;
     }): Promise<boolean> | boolean;
-    /** Join the checks of several imported files that stand for one check. */
-    mergeImportedChecks?(checks: RulesyncCheck[]): RulesyncCheck[];
+    /** Convert the imported files together, where several can hold one check. */
+    importToolChecks?(params: {
+      toolChecks: ToolCheck[];
+      /** Whether the result overwrites the checks in `.rulesync/checks/`. */
+      overwritesSources: boolean;
+      logger: Logger;
+    }): RulesyncCheck[];
   };
   meta: {
     /** Whether the tool supports global (user-level) checks */
@@ -385,6 +390,7 @@ export class ChecksProcessor extends FeatureProcessor {
     return this.global;
   }
   private readonly getFactory: GetFactory;
+  private readonly overwritesSources: boolean;
 
   constructor({
     outputRoot = process.cwd(),
@@ -392,6 +398,7 @@ export class ChecksProcessor extends FeatureProcessor {
     toolTarget,
     global = false,
     getFactory = defaultGetFactory,
+    overwritesSources = false,
     dryRun = false,
     logger,
   }: {
@@ -400,6 +407,8 @@ export class ChecksProcessor extends FeatureProcessor {
     toolTarget: ToolTarget;
     global?: boolean;
     getFactory?: GetFactory;
+    /** Set for an import, whose result is written to `.rulesync/checks/`. */
+    overwritesSources?: boolean;
     dryRun?: boolean;
     logger: Logger;
   }) {
@@ -413,6 +422,7 @@ export class ChecksProcessor extends FeatureProcessor {
     this.toolTarget = result.data;
     this.global = global;
     this.getFactory = getFactory;
+    this.overwritesSources = overwritesSources;
   }
 
   async convertRulesyncFilesToToolFiles(rulesyncFiles: RulesyncFile[]): Promise<ToolFile[]> {
@@ -456,11 +466,12 @@ export class ChecksProcessor extends FeatureProcessor {
   async convertToolFilesToRulesyncFiles(toolFiles: ToolFile[]): Promise<RulesyncFile[]> {
     const toolChecks = toolFiles.filter((file): file is ToolCheck => file instanceof ToolCheck);
 
-    const rulesyncChecks = toolChecks.flatMap((toolCheck) =>
-      toolCheck.toRulesyncChecks({ logger: this.logger }),
-    );
     return (
-      this.getFactory(this.toolTarget).class.mergeImportedChecks?.(rulesyncChecks) ?? rulesyncChecks
+      this.getFactory(this.toolTarget).class.importToolChecks?.({
+        toolChecks,
+        overwritesSources: this.overwritesSources,
+        logger: this.logger,
+      }) ?? toolChecks.flatMap((toolCheck) => toolCheck.toRulesyncChecks({ logger: this.logger }))
     );
   }
 

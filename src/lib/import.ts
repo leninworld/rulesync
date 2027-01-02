@@ -1025,6 +1025,7 @@ const CHECKS_IMPORT_STRATEGY: ImportStrategy = {
   getOutputRoot: getChecksOutputRoot,
   createProcessor: ({ config, tool, global, logger }) =>
     new ChecksProcessor({
+      overwritesSources: true,
       outputRoot: getChecksOutputRoot({ config }),
       toolTarget: tool,
       global,

@@ -197,7 +197,6 @@ Look for injection vulnerabilities.
         expect(generatedContent).toContain("<!-- rulesync:check:security -->");
         expect(generatedContent).toContain("## security");
         expect(generatedContent).toContain("Look for injection vulnerabilities.");
-        // Plain prose: neither file takes frontmatter.
         // Only Factory's file is a skill, which needs a name and a description.
         expect(generatedContent.startsWith("---")).toBe(target === "factorydroid");
         return;
