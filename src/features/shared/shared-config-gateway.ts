@@ -2022,9 +2022,11 @@ export const SHARED_CONFIG_OWNERSHIP: Readonly<Record<string, SharedConfigFileDe
     },
   },
   // Mistral Vibe config: mcp
-  // owns `mcp_servers`; permissions owns `tools`/`enabled_tools`/`disabled_tools`/`enable_subagents`/`outside_workdir`.
+  // owns `mcp_servers`; permissions owns `tools`/`enabled_tools`/`disabled_tools`/`enable_subagents`/`outside_workdir`;
+  // models owns `providers`/`models`/`active_model`.
   // `tools` is recomputed from the existing file (unmanaged tool entries and
-  // sensitive-pattern overrides preserved) before being applied.
+  // sensitive-pattern overrides preserved) before being applied, and so are
+  // `providers` and `models` (entries the source does not declare preserved).
   [VIBE_CONFIG_SHARED_FILE_KEY]: {
     format: "toml",
     features: {
@@ -2039,6 +2041,7 @@ export const SHARED_CONFIG_OWNERSHIP: Readonly<Record<string, SharedConfigFileDe
           "outside_workdir",
         ],
       },
+      models: { kind: "replace-owned-keys", ownedKeys: ["providers", "models", "active_model"] },
     },
   },
   [KIMI_CODE_CONFIG_SHARED_FILE_KEY]: KIMI_CODE_CONFIG_DECLARATION,

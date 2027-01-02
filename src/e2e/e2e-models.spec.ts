@@ -1,5 +1,6 @@
 import { join } from "node:path";
 
+import * as smolToml from "smol-toml";
 import { describe, expect, it } from "vite-plus/test";
 
 import { RULESYNC_MODELS_RELATIVE_FILE_PATH } from "../constants/rulesync-paths.js";
@@ -226,6 +227,57 @@ describe("e2e: models", () => {
     expect(imported.default).toEqual({ provider: "local", model: "qwen3-coder" });
   });
 
+  it("generates Vibe Code providers, models and default beside other settings, and imports them back", async () => {
+    const testDir = getTestDir();
+    const configPath = join(testDir, ".vibe", "config.toml");
+    const mcp = { mcp_servers: [{ name: "s", transport: "stdio", command: "x" }] };
+    await writeFileContent(
+      join(testDir, RULESYNC_MODELS_RELATIVE_FILE_PATH),
+      JSON.stringify(SOURCE),
+    );
+    await writeFileContent(configPath, smolToml.stringify(mcp));
+
+    await runGenerate({ target: "vibe", features: "models" });
+
+    expect(smolToml.parse(await readFileContent(configPath))).toEqual({
+      ...mcp,
+      providers: [
+        {
+          name: "local",
+          api_base: "http://127.0.0.1:5678/v1",
+          api_key_env_var: "LOCAL_MODELS_KEY",
+          api_style: "openai",
+          backend: "generic",
+        },
+      ],
+      models: [
+        {
+          name: "qwen3-coder",
+          provider: "local",
+          alias: "local/qwen3-coder",
+          max_context_length: 131072,
+          max_output_tokens: 16384,
+        },
+      ],
+      active_model: "local/qwen3-coder",
+    });
+
+    await runImport({ target: "vibe", features: "models" });
+
+    const imported = JSON.parse(
+      await readFileContent(join(testDir, RULESYNC_MODELS_RELATIVE_FILE_PATH)),
+    );
+    expect(imported.providers.local).toEqual({
+      api: "http://127.0.0.1:5678/v1",
+      env: ["LOCAL_MODELS_KEY"],
+      npm: "@ai-sdk/openai-compatible",
+      models: {
+        "qwen3-coder": { id: "qwen3-coder", limit: { context: 131072, output: 16384 } },
+      },
+    });
+    expect(imported.default).toEqual({ provider: "local", model: "qwen3-coder" });
+  });
+
   it("imports opencode provider config back into models.jsonc", async () => {
     const testDir = getTestDir();
     await writeFileContent(
@@ -301,6 +353,7 @@ describe("e2e: models", () => {
         "factorydroid",
         "junie",
         "qwencode",
+        "vibe",
       ],
     });
   });
@@ -321,6 +374,7 @@ describe("e2e: models (global mode)", () => {
     { target: "opencodev1", outputPath: join(".config", "opencode", "opencode.jsonc") },
     { target: "pi", outputPath: join(".pi", "agent", "models.json") },
     { target: "qwencode", outputPath: join(".qwen", "settings.json") },
+    { target: "vibe", outputPath: join(".vibe", "config.toml") },
   ] as const;
 
   it.each(modelsGlobalTargets)(

@@ -26,6 +26,7 @@ import {
   type ToolModelsFromRulesyncModelsParams,
   type ToolModelsSettablePaths,
 } from "./tool-models.js";
+import { VibeModels } from "./vibe-models.js";
 
 export type ModelsProcessorToolTarget = (typeof modelsProcessorToolTargetTuple)[number];
 
@@ -89,6 +90,9 @@ export const toolModelsFactories = new Map<ModelsProcessorToolTarget, ToolModels
   // Qwen Code reads `modelProviders` from `.qwen/settings.json` and
   // `~/.qwen/settings.json` (project settings override user settings).
   ["qwencode", { class: QwencodeModels, meta: { supportsProject: true, supportsGlobal: true } }],
+  // Mistral Vibe Code reads `providers`, `models` and `active_model` from
+  // `.vibe/config.toml` (trusted project) over `~/.vibe/config.toml`.
+  ["vibe", { class: VibeModels, meta: { supportsProject: true, supportsGlobal: true } }],
 ]);
 
 export class ModelsProcessor extends FeatureProcessor {

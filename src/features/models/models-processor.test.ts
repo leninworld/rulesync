@@ -135,7 +135,7 @@ describe("ModelsProcessor", () => {
     expect(await fileExists(join(testDir, ".rulesync", "models.jsonc"))).toBe(false);
   });
 
-  it("supports both OpenCode generations, Factory Droid, Junie and Qwen Code in both scopes, Goose, Hermes Agent and Pi globally, and rejects other targets", () => {
+  it("supports both OpenCode generations, Factory Droid, Junie, Qwen Code and Vibe Code in both scopes, Goose, Hermes Agent and Pi globally, and rejects other targets", () => {
     expect(ModelsProcessor.getToolTargets({ global: true })).toEqual([
       "factorydroid",
       "goose",
@@ -145,6 +145,7 @@ describe("ModelsProcessor", () => {
       "opencodev1",
       "pi",
       "qwencode",
+      "vibe",
     ]);
     expect(ModelsProcessor.getToolTargets()).toEqual([
       "factorydroid",
@@ -152,6 +153,7 @@ describe("ModelsProcessor", () => {
       "opencode",
       "opencodev1",
       "qwencode",
+      "vibe",
     ]);
     expect(() => new ModelsProcessor({ toolTarget: "cursor", logger: createMockLogger() })).toThrow(
       /Invalid tool target for ModelsProcessor/,
